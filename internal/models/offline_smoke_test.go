@@ -16,11 +16,11 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
 // The fixture constants are the repository pin that ci/cpu-spike.Dockerfile and
-// internal/inference/goinfer/cpu_smoke_test.go also use. The owned copy is taken
+// internal/inference/native/cpu_smoke_test.go also use. The owned copy is taken
 // from the preexisting local image: this matrix never acquires a model.
 const (
 	offlineSmokeSHA256    = "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"
@@ -95,7 +95,7 @@ type offlineSmokeCloser struct {
 func (c offlineSmokeCloser) Close() error { return c.err }
 
 // TestOfflineRegistryMatrix runs the real registry over private XDG storage with
-// the real goinfer loader. Each case logs the stage it reached; the injected
+// the real native loader. Each case logs the stage it reached; the injected
 // failures use the existing open seam and are labelled injected, so none of them
 // is reported as a native loader rejection.
 func TestOfflineRegistryMatrix(t *testing.T) {
@@ -207,7 +207,7 @@ func TestOfflineRegistryMatrix(t *testing.T) {
 	t.Run("injected_open_error", func(t *testing.T) {
 		r := offlineSmokeRegistry(t)
 		labelled := errors.New("injected loader failure")
-		r.open = func(context.Context, string, goinfer.Options) (inference.Engine, error) { return nil, labelled }
+		r.open = func(context.Context, string, native.Options) (inference.Engine, error) { return nil, labelled }
 		_, err := r.Import(ctx, "one", offlineSmokeSmallSource(t))
 		if !errors.Is(err, labelled) {
 			t.Fatalf("injected loader error was not surfaced: %v", err)
@@ -221,7 +221,7 @@ func TestOfflineRegistryMatrix(t *testing.T) {
 	t.Run("injected_close_error", func(t *testing.T) {
 		r := offlineSmokeRegistry(t)
 		labelled := errors.New("injected close failure")
-		r.open = func(context.Context, string, goinfer.Options) (inference.Engine, error) {
+		r.open = func(context.Context, string, native.Options) (inference.Engine, error) {
 			return offlineSmokeCloser{err: labelled}, nil
 		}
 		_, err := r.Import(ctx, "one", offlineSmokeSmallSource(t))

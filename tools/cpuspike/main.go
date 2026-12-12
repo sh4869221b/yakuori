@@ -15,15 +15,17 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
-	"github.com/townsendmerino/goinfer/chat"
-	"github.com/townsendmerino/goinfer/decoder"
-	"github.com/townsendmerino/goinfer/tokenizer"
+	"github.com/sh4869221b/yakuori/internal/inference/native/model"
+	"github.com/sh4869221b/yakuori/internal/inference/native/tokenizer"
 )
 
 const modelDigest = "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"
 const modelBytes int64 = 491400064
+const fixtureQuant = "int4"
+const fixtureTemplate = "chatml"
 
 type observation struct {
 	Name         string `json:"name"`
@@ -48,8 +50,7 @@ type report struct {
 	Cases        []observation `json:"cases"`
 }
 
-// Classification is deliberately limited to the pinned plain CPU Generate path.
-// Err is read only after drain. Context wins over a simultaneous nil backend Err.
+// Classify the completed generation. Context wins over a simultaneous nil decoder error.
 func finish(err, ctxErr error, emitted, requested, budget int, clamped bool) string {
 	if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		return "Timeout"
@@ -102,21 +103,57 @@ func verifyModel(path string) error {
 	return nil
 }
 
-func observe(m *decoder.Model, tok *tokenizer.Tokenizer, ctx context.Context, ids []int, max int, sp decoder.SamplingParams, name string, afterFirst func()) observation {
+// Only the verified Qwen fixture uses this prompt. Keep the user's turn
+// literal so its text cannot introduce an additional control token.
+func renderChatML(user string) (string, []tokenizer.Segment) {
+	start := tokenizer.Segment{Text: "<|im_start|>", Special: true}
+	end := tokenizer.Segment{Text: "<|im_end|>", Special: true}
+	spans := []tokenizer.Segment{
+		start, {Text: "system\nYou are a helpful assistant."}, end, {Text: "\n"},
+		start, {Text: "user\n" + user}, end, {Text: "\n"},
+		start, {Text: "assistant\n"},
+	}
+	var rendered strings.Builder
+	for _, span := range spans {
+		rendered.WriteString(span.Text)
+	}
+	return rendered.String(), spans
+}
+
+// The synthetic stop and deadline cases still execute every forward pass.
+// Only the logits used to choose the next token are controlled by the probe.
+type forcedLogits struct {
+	model.Forwarder
+	token, stop, stopAfter, promptLen int
+}
+
+func (f forcedLogits) Forward(ctx context.Context, ids []int, pos int) ([]float32, error) {
+	logits, err := f.Forwarder.Forward(ctx, ids, pos)
+	if err != nil {
+		return nil, err
+	}
+	id := f.token
+	if pos+len(ids)-f.promptLen >= f.stopAfter {
+		id = f.stop
+	}
+	for i := range logits {
+		logits[i] = float32(math.Inf(-1))
+	}
+	logits[id] = 0
+	return logits, nil
+}
+
+func observe(m model.Forwarder, tok *tokenizer.Tokenizer, ctx context.Context, ids []int, max int, stops []int, name string, afterFirst func()) observation {
 	start := time.Now()
-	ch, g := m.Generate(ctx, ids, max, sp)
-	o := observation{Name: name, Tokens: []int{}}
-	for id := range ch {
+	o := observation{Name: name, Tokens: []int{}, Budget: max}
+	err := model.Greedy(ctx, m, ids, max, stops, func(id int) {
 		o.Tokens = append(o.Tokens, id)
 		if len(o.Tokens) == 1 && afterFirst != nil {
 			afterFirst()
 		}
-	}
+	})
 	o.Milliseconds = time.Since(start).Milliseconds()
-	o.Budget = g.Budget
-	o.Clamped = g.BudgetClamped
-	err := g.Err()
-	o.Finish = finish(err, ctx.Err(), len(o.Tokens), max, g.Budget, g.BudgetClamped)
+	o.Finish = finish(err, ctx.Err(), len(o.Tokens), max, o.Budget, o.Clamped)
 	if err != nil {
 		o.Error = err.Error()
 	}
@@ -148,31 +185,25 @@ func probe(path string) (r report, err error) {
 		return r, err
 	}
 	start := time.Now()
-	m, err := decoder.Load(path, decoder.Options{Backend: "cpu", Quant: "int4"})
+	w, err := model.Load(context.Background(), path)
 	if err != nil {
 		return r, err
 	}
-	defer m.Close()
+	defer func() { err = errors.Join(err, w.Close()) }()
+	cpu := model.NewCPU(w)
 	r.LoadMS = time.Since(start).Milliseconds()
-	r.Context = m.Config().MaxPositions
-	r.Quant = m.Quant()
-	if r.Context != 32768 || r.Quant != "int4" {
-		return r, fmt.Errorf("unexpected fixture context/quant: %d/%s", r.Context, r.Quant)
+	r.Context, r.Quant = w.Config.MaxPositions, fixtureQuant
+	if r.Context != 32768 || w.Config.ModelType != "qwen2" {
+		return r, fmt.Errorf("unexpected fixture model/context: %s/%d", w.Config.ModelType, r.Context)
 	}
 	tok, err := tokenizer.LoadGGUF(path)
 	if err != nil {
 		return r, err
 	}
-	if d := tok.PreTokenizerDecline(); d != "" {
-		return r, fmt.Errorf("tokenizer declined: %s", d)
-	}
-	tmpl, err := chat.Detect(chat.Meta{ChatTemplate: tok.ChatTemplate(), HasToken: tok.Has})
-	if err != nil {
-		return r, err
-	}
-	r.Template = tmpl.Name()
-	r.Rendered = tmpl.Render("You are a helpful assistant.", []chat.Turn{{Role: "user", Content: "Reply with only the word Hello."}})
-	ids, err := tok.Encode(r.Rendered, false)
+	r.Template = fixtureTemplate
+	rendered, spans := renderChatML("Reply with only the word Hello.")
+	r.Rendered = rendered
+	ids, err := tok.EncodeSegments(spans, false)
 	if err != nil {
 		return r, err
 	}
@@ -182,7 +213,7 @@ func probe(path string) (r report, err error) {
 	if !slices.Equal(ids, golden) {
 		return r, errors.New("pinned prompt token golden mismatch")
 	}
-	counted, err := tok.Encode(r.Rendered, false)
+	counted, err := tok.EncodeSegments(spans, false)
 	if err != nil {
 		return r, err
 	}
@@ -193,45 +224,26 @@ func probe(path string) (r report, err error) {
 	if withinContext(r.Context, 1, r.Context) || !withinContext(r.Context-1, 1, r.Context) {
 		return r, errors.New("context boundary gate failed")
 	}
-	var stops []int
-	for _, s := range tmpl.Stops().Strings {
-		id, ok := tok.TokenID(s)
-		if !ok {
-			return r, fmt.Errorf("unknown stop %q", s)
-		}
-		stops = append(stops, id)
+	stop, ok := tok.TokenID("<|im_end|>")
+	if !ok {
+		return r, errors.New("missing template stop ID")
 	}
-	if len(stops) == 0 {
-		return r, errors.New("missing template stop IDs")
-	}
-	sp := decoder.SamplingParams{StopIDs: stops}
+	stops := []int{stop}
 	// Every real generation has a finite probe deadline. These are test limits, not product defaults.
-	run := func(name string, max int, params decoder.SamplingParams) observation {
+	run := func(name string, max int, forward model.Forwarder) observation {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		return observe(m, tok, ctx, ids, max, params, name, nil)
+		return observe(forward, tok, ctx, ids, max, stops, name, nil)
 	}
-	natural := run("natural_cpu_generation", 128, sp)
+	natural := run("natural_cpu_generation", 128, cpu)
 	r.Cases = append(r.Cases, natural)
 	if natural.Finish != "Stop" || len(natural.Tokens) == 0 {
 		return r, fmt.Errorf("natural generation did not stop successfully: %+v", natural)
 	}
 	// Controlled logit fixtures still execute real CPU forward passes. They isolate terminal semantics,
 	// not language quality: emit a real non-stop token, then the template stop ID.
-	token := natural.Tokens[0]
-	force := func(stopAfter int) decoder.SamplingParams {
-		p := sp
-		p.LogitProcessor = func(generated []int, logits []float32) {
-			id := token
-			if len(generated) >= stopAfter {
-				id = stops[0]
-			}
-			for i := range logits {
-				logits[i] = float32(math.Inf(-1))
-			}
-			logits[id] = 0
-		}
-		return p
+	force := func(stopAfter int) model.Forwarder {
+		return forcedLogits{Forwarder: cpu, token: natural.Tokens[0], stop: stop, stopAfter: stopAfter, promptLen: len(ids)}
 	}
 	for _, tc := range []struct {
 		name      string
@@ -246,7 +258,7 @@ func probe(path string) (r report, err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	cctx, ccancel := context.WithCancel(ctx)
-	o := observe(m, tok, cctx, ids, 32, force(32), "cancel_after_partial", ccancel)
+	o := observe(force(32), tok, cctx, ids, 32, stops, "cancel_after_partial", ccancel)
 	ccancel()
 	cancel()
 	r.Cases = append(r.Cases, o)
@@ -255,13 +267,13 @@ func probe(path string) (r report, err error) {
 	}
 	// Deadline fires while a real prefill is underway, not only before Generate.
 	ctx, cancel = context.WithTimeout(context.Background(), time.Millisecond)
-	o = observe(m, tok, ctx, ids, 32, sp, "deadline_during_generation", nil)
+	o = observe(cpu, tok, ctx, ids, 32, stops, "deadline_during_generation", nil)
 	cancel()
 	r.Cases = append(r.Cases, o)
 	if o.Finish != "Timeout" || o.Error == "" {
 		return r, fmt.Errorf("deadline failed: %+v", o)
 	}
-	// A subsequent healthy request must work; canceled streams have been drained before reuse.
+	// A subsequent healthy request must start with a fresh cache.
 	o = run("healthy_after_cancel_and_deadline", 8, force(1))
 	r.Cases = append(r.Cases, o)
 	if o.Finish != "Stop" {

@@ -16,13 +16,13 @@ import (
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/identity"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/prompt"
 	"github.com/sh4869221b/yakuori/internal/publication"
 	"github.com/sh4869221b/yakuori/internal/unit"
 )
 
-// TestOfflineCoreMatrix closes GAP-4,5,6 for the CPU backend: the real goinfer
+// TestOfflineCoreMatrix closes GAP-4,5,6 for the CPU backend: the real native
 // engine behind the real InferenceEngine drives Core.Text and Core.File under a
 // private XDG registry. Injected failures use the existing seams and are
 // labelled; the cancellation and loader cases are real.
@@ -41,9 +41,9 @@ func TestOfflineCoreMatrix(t *testing.T) {
 	if err != nil || opened == nil || selected != "qwen" {
 		t.Fatalf("open selected: id=%q engine=%v err=%v", selected, opened != nil, err)
 	}
-	engine, ok := opened.(*goinfer.Engine)
+	engine, ok := opened.(*native.Engine)
 	if !ok {
-		t.Fatalf("registry returned %T instead of the real goinfer engine", opened)
+		t.Fatalf("registry returned %T instead of the real native engine", opened)
 	}
 	engineClosed := false
 	t.Cleanup(func() {
@@ -158,8 +158,8 @@ func TestOfflineCoreMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		digest := sha256.Sum256(body)
-		options := func(pin *[32]byte, snapshot string) goinfer.Options {
-			return goinfer.Options{Backend: backend, ComputeQuant: "int4", ContextTokens: config.DefaultLimits().ContextTokens, ExpectedModelSHA256: pin, SnapshotDir: snapshot}
+		options := func(pin *[32]byte, snapshot string) native.Options {
+			return native.Options{Backend: backend, ComputeQuant: "int4", ContextTokens: config.DefaultLimits().ContextTokens, ExpectedModelSHA256: pin, SnapshotDir: snapshot}
 		}
 		pinnedSnapshot, plainSnapshot := filepath.Join(t.TempDir(), "snap"), filepath.Join(t.TempDir(), "snap")
 		for _, dir := range []string{pinnedSnapshot, plainSnapshot} {
@@ -167,13 +167,13 @@ func TestOfflineCoreMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		pinned, err := goinfer.OpenWithOptions(ctx, path, options(&digest, pinnedSnapshot))
+		pinned, err := native.OpenWithOptions(ctx, path, options(&digest, pinnedSnapshot))
 		if err == nil || pinned != nil {
 			t.Fatalf("identity-matched invalid bytes were accepted: engine=%v err=%v", pinned != nil, err)
 		}
 		// Control: the same bytes fail with the identity check disabled, so the
 		// rejection is the loader itself rather than the digest comparison.
-		unpinned, controlErr := goinfer.OpenWithOptions(ctx, path, options(nil, plainSnapshot))
+		unpinned, controlErr := native.OpenWithOptions(ctx, path, options(nil, plainSnapshot))
 		if controlErr == nil || unpinned != nil {
 			t.Fatalf("unpinned control accepted invalid bytes: engine=%v err=%v", unpinned != nil, controlErr)
 		}

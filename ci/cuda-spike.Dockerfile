@@ -11,4 +11,4 @@ COPY . .
 RUN for tool in cc gcc g++ c++ clang clang++ cmake nvcc; do \
       if command -v "$tool"; then exit 1; fi; done \
     && test "$(go env GOVERSION)" = go1.27.3 \
-    && go test -c -tags 'cuda,cudasmoke' -o /cuda-evaluation.test ./internal/inference/goinfer
+    && go test -c -tags 'cuda,cudasmoke' -o /cuda-evaluation.test ./internal/inference/native

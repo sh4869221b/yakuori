@@ -18,10 +18,12 @@ RUN for tool in cc gcc g++ c++ clang clang++ cmake; do \
     && test ! -e /usr/include/sqlite3.h \
     && test ! -e /usr/local/include/sqlite3.h
 RUN sh ci/verify.sh
+# Compile both resident backends without a native toolchain or a GPU driver.
+RUN go build -tags cuda,gpu -o /yakuori-gpu ./cmd/yakuori
 # Required compile-only CPU checks reuse the ARM64 dependencies built by the
 # full common gate above. These binaries are never executed; the independent
 # linux-cpu-gguf job retains every amd64 model-required inference check, and
 # CI complete requires both jobs to succeed.
 RUN GOOS=linux GOARCH=arm64 go build -o /cpuspike-arm64 ./tools/cpuspike \
-    && GOOS=linux GOARCH=arm64 go test -c -tags cpusmoke -o /cpu-wrapper-smoke-arm64.test ./internal/inference/goinfer \
+    && GOOS=linux GOARCH=arm64 go test -c -tags cpusmoke -o /cpu-wrapper-smoke-arm64.test ./internal/inference/native \
     && GOOS=linux GOARCH=arm64 go test -c -tags cpusmoke -o /w3-cpu-smoke-arm64.test ./internal/cli

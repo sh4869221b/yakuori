@@ -9,13 +9,12 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/localize"
 	"github.com/sh4869221b/yakuori/internal/prompt"
 	"github.com/sh4869221b/yakuori/internal/protect"
@@ -89,7 +88,7 @@ func translateFixtureWithLimits(path string, limits *config.Limits) (unit.Sessio
 	return unit.NewSession(data, units)
 }
 
-func runTranslation(ctx context.Context, e *measuredEngine, engine *goinfer.Engine, session unit.Session, policy inference.GenerationPolicy, name string, operational bool) (r translationRun, err error) {
+func runTranslation(ctx context.Context, e *measuredEngine, engine *native.Engine, session unit.Session, policy inference.GenerationPolicy, name string, operational bool) (r translationRun, err error) {
 	r = translationRun{Name: name, Output: []string{}, Requests: []translationRequest{}}
 	e.run = &r
 	started := time.Now()
@@ -199,14 +198,6 @@ func translateMain(args []string) int {
 	r.RequestMS = request.Milliseconds()
 	r.GenerationMS = generation.Milliseconds()
 	if err == nil {
-		for _, entry := range os.Environ() {
-			if strings.HasPrefix(entry, "GOINFER_") {
-				err = fmt.Errorf("remove ambient GOINFER tuning: %s", strings.SplitN(entry, "=", 2)[0])
-				break
-			}
-		}
-	}
-	if err == nil {
 		err = translateProbe(&r, *model, *fixture, *cap, *output, *request, *generation, *deadlineProbe, *operational)
 	}
 	r.TotalMS = float64(time.Since(started)) / float64(time.Millisecond)
@@ -245,7 +236,7 @@ func translateProbe(r *translationReport, path, fixture string, cap, output int,
 		r.TextBytes += len(u.Source())
 	}
 	load := time.Now()
-	engine, err := goinfer.Open(context.Background(), path, "int4")
+	engine, err := native.Open(context.Background(), path, "int4")
 	if err != nil {
 		return err
 	}

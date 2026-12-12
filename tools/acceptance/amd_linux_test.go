@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/sh4869221b/yakuori/internal/inference"
 )
 
 func TestAMDClientsAndActivity(t *testing.T) {
@@ -61,5 +63,55 @@ func TestWebGPUModelPinMatchesWorkerReplace(t *testing.T) {
 		if webGPUPinMatches(build, pin) {
 			t.Fatalf("accepted mismatched model pin %q", pin)
 		}
+	}
+}
+
+func TestNativeWorkerBackendPins(t *testing.T) {
+	for _, backend := range []string{"webgpu", "cuda"} {
+		t.Run(backend, func(t *testing.T) {
+			gpuModule := puregoModule
+			if backend == "cuda" {
+				gpuModule = cudaModule
+			}
+			build := BuildInfo{Modules: map[string]string{aikitModule: "v2.2.1", gpuModule: "v0.1.0"}}
+			info := inference.ModelInfo{
+				RequestedBackend: backend, Backend: backend, BackendPin: nativeRuntimePin,
+				ResidentActive: true, ResidentContextCap: 4096, KVPrecision: "f32",
+				WebGPUBackendPin: nativeVulkanPin, CUDABackendPin: nativeCUDAPin,
+				DecodePath: "vulkan-resident", GPUName: "test GPU", GPUDriver: "test driver",
+				Tokenizer: inference.TokenizerIdentity{BackendPin: nativeRuntimePin},
+				Template:  inference.TemplateIdentity{RendererVersion: nativeRuntimePin},
+			}
+			if !workerBackendMatches(build, info, backend) {
+				t.Fatal("native worker pins did not match")
+			}
+			changed := info
+			changed.Backend = "cpu"
+			if workerBackendMatches(build, changed, backend) {
+				t.Fatal("CPU fallback matched the GPU backend")
+			}
+			changed = info
+			changed.WebGPUBackendPin, changed.CUDABackendPin = "yakuori/vulkan-v0", "yakuori/cuda-v0"
+			if workerBackendMatches(build, changed, backend) {
+				t.Fatal("stale GPU implementation matched")
+			}
+			build.Modules[gpuModule] = "github.com/example/fork@v0.1.0"
+			if workerBackendMatches(build, info, backend) {
+				t.Fatal("GPU module replacement matched")
+			}
+		})
+	}
+}
+
+func TestWorkerBuildMatchesModuleVersions(t *testing.T) {
+	runner := BuildInfo{Revision: "test", Modified: "false", GoVersion: "go1.27.3", Modules: map[string]string{aikitModule: "v2.2.1"}}
+	worker := runner
+	worker.Modules = map[string]string{aikitModule: "v2.2.1"}
+	if !runner.matches(worker) {
+		t.Fatal("equal module versions did not match")
+	}
+	worker.Modules[aikitModule] = "v2.2.0"
+	if runner.matches(worker) {
+		t.Fatal("different aikit version matched the runner build")
 	}
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/cli"
 	"github.com/sh4869221b/yakuori/internal/config"
+	"github.com/sh4869221b/yakuori/internal/inference"
 	"github.com/sh4869221b/yakuori/internal/publication"
 	"github.com/sh4869221b/yakuori/internal/validate"
 )
@@ -92,6 +93,55 @@ func webGPUPinMatches(build BuildInfo, pin string) bool {
 	return version[n+1:] == revision[:12]
 }
 
+const (
+	nativeRuntimePin = "yakuori/native-v1"
+	nativeVulkanPin  = "yakuori/vulkan-v1"
+	nativeCUDAPin    = "yakuori/cuda-v1"
+)
+
+func workerBackendMatches(build BuildInfo, info inference.ModelInfo, backend string) bool {
+	if info.RequestedBackend != backend || info.Backend != backend {
+		return false
+	}
+	if backend == "webgpu" && (info.GPUName == "" || info.GPUDriver == "") {
+		return false
+	}
+	modules := build.Modules
+	if strings.HasPrefix(info.BackendPin, "yakuori/") || modules[goinferModule] == "" {
+		direct := func(path string) bool {
+			// CurrentBuild records replacement paths with an @ separator.
+			v := modules[path]
+			return strings.HasPrefix(v, "v") && !strings.Contains(v, "@")
+		}
+		if info.BackendPin != nativeRuntimePin ||
+			info.Tokenizer.BackendPin != nativeRuntimePin || info.Template.RendererVersion != nativeRuntimePin ||
+			!info.ResidentActive || info.ResidentContextCap <= 0 || info.ResidentDecline != "" ||
+			!direct(aikitModule) {
+			return false
+		}
+		for path := range modules {
+			if path == goinferModule || path == goinferFork || strings.HasPrefix(path, goinferModule+"/") || strings.HasPrefix(path, goinferFork+"/") {
+				return false
+			}
+		}
+		switch backend {
+		case "webgpu":
+			return info.WebGPUBackendPin == nativeVulkanPin && info.DecodePath == "vulkan-resident" &&
+				info.KVPrecision == "f32" && direct(puregoModule)
+		case "cuda":
+			return info.CUDABackendPin == nativeCUDAPin && direct(cudaModule)
+		default:
+			return false
+		}
+	}
+	// Older records use module replacements and a full revision from the
+	// WebGPU decoder. Keep their original provenance format.
+	if backend == "webgpu" {
+		return webGPUPinMatches(build, info.WebGPUBackendPin)
+	}
+	return modules[goinferModule+"/backend/cuda"] != "" || modules[goinferModule+"/cuda"] != ""
+}
+
 func measurementMissing(session *measurementSession, entry FixtureRun) []string {
 	var missing []string
 	env, m := session.supervisor.Environment, entry.Measurement
@@ -115,22 +165,18 @@ func measurementMissing(session *measurementSession, entry FixtureRun) []string 
 	if m == nil || m.ResultStatus != "available" || m.ReapStatus != "reaped" || m.GroupStatus != "cleared" || m.ChildOutcome != "exited" || m.ExitCode == nil || *m.ExitCode != 0 || m.StopReason != "none" {
 		missing = append(missing, "worker_protocol")
 	}
-	modules := entry.WorkerBuild.Modules
-	modulePin := modules["github.com/townsendmerino/goinfer/backend/cuda"]
-	if modulePin == "" {
-		modulePin = modules["github.com/townsendmerino/goinfer/cuda"]
-	}
+	backend := "cuda"
 	if env.GPUPCI != "" {
-		modulePin = modules[webGPUModule]
-		if entry.Details == nil || !webGPUPinMatches(entry.WorkerBuild, entry.Details.Info.WebGPUBackendPin) || entry.Details.Info.GPUName == "" || entry.Details.Info.GPUDriver == "" {
-			modulePin = ""
-		}
+		backend = "webgpu"
 		if entry.Mode == "fresh" && (m == nil || m.AMDActivity == nil || m.GenerateCompleted == nil ||
 			*m.GenerateCompleted <= 0 || m.AMDActivity.Observed != *m.GenerateCompleted || m.AMDActivity.Advanced != *m.GenerateCompleted) {
 			missing = append(missing, "amd_generation_gpu_activity")
 		}
 	}
-	if entry.Details == nil || entry.Details.Info.RequestedBackend == "" || entry.Details.Info.Backend == "" || entry.Details.Info.ContextTokens <= 0 || entry.Details.Info.ConfiguredContextTokens <= 0 || entry.Details.Info.ModelContextTokens <= 0 || entry.Details.Info.ComputeQuant == "" || entry.Details.Policy.Schema <= 0 || entry.WorkerBuild.GoVersion == "" || modules["github.com/townsendmerino/goinfer"] == "" || modulePin == "" {
+	if entry.Details == nil || entry.Details.Info.ContextTokens <= 0 || entry.Details.Info.ConfiguredContextTokens <= 0 ||
+		entry.Details.Info.ModelContextTokens <= 0 || entry.Details.Info.ComputeQuant == "" ||
+		entry.Details.Policy.Schema <= 0 || entry.WorkerBuild.GoVersion == "" ||
+		!workerBackendMatches(entry.WorkerBuild, entry.Details.Info, backend) {
 		missing = append(missing, "worker_metadata")
 	}
 	return missing
@@ -864,7 +910,7 @@ func runWith(ctx context.Context, opts RunOptions, launch WorkerLauncher, oracle
 			if worker.CheckRequest(req) == nil {
 				entry.GeneratedUnits, entry.ReusedUnits, entry.UnchangedUnits = &generated, &reused, &unchanged
 			}
-			if workerErr == nil && (worker.Build.Revision == "" || worker.Build.Modified == "" || worker.Build.Revision != record.RunnerBuild.Revision || worker.Build.Modified != record.RunnerBuild.Modified) {
+			if workerErr == nil && !record.RunnerBuild.matches(worker.Build) {
 				workerErr = errors.New("worker build mismatch")
 				entry.FailurePhase = "build_info"
 			}

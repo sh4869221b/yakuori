@@ -399,18 +399,14 @@ warm resident model. Neither mode flushes the OS page cache.
 The [2026-11-22 RX 9070 XT run](amd-webgpu-run-2026-11-22.md) records the
 results for the pinned Index model and three approved fixtures.
 
-To reproduce that measurement, build the Linux/amd64 runner with cgo and WebGPU
-and select the pinned Index GGUF. Use the AMD criteria and the
-Vulkan device's PCI address, including the domain. Use the same Vulkan ICD
-selection when checking the model and running acceptance. On the RX 9070 XT
-host, the PCI address is `0000:03:00.0`. The selected GPU must be the single
-visible Vulkan adapter. The WebGPU CLI establishes a headless environment at
-startup. The runner applies the same environment when starting each WebGPU
-worker. Run the CLI directly under the strict offline observer from the
-normal desktop environment.
+For a current comparison, build the Linux/amd64 runner and select the pinned
+Index GGUF. The existing `webgpu` selector uses Vulkan directly. Use the same
+ICD for the CLI and the runner, with a single visible AMD discrete GPU.
+The RX 9070 XT host uses PCI address `0000:03:00.0`. See the
+[AMD prerequisites](../../../README.md#amd-gpuでの実行).
 
 ```sh
-CGO_ENABLED=1 GOTOOLCHAIN=local go build -tags gpu -o /tmp/yakuori-acceptance-webgpu ./tools/acceptance/cmd/run
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -tags gpu -o /tmp/yakuori-acceptance-webgpu ./tools/acceptance/cmd/run
 /tmp/yakuori-acceptance-webgpu --measure --backend webgpu \
   --manifest docs/evidence/acceptance/fixtures.json \
   --criteria docs/evidence/acceptance/criteria-amd.json \
@@ -436,7 +432,7 @@ The private `run.json` adds a top-level `measurement` object and a measurement
 object to each reached run. It binds existing run IDs, manifest and criteria
 versions, selected model and engine details to host/device conditions, input
 counts and bytes, operator conditions and timings. It records the requested and
-effective backend/context, effective policy and applicable goinfer module
+effective backend/context, effective policy and applicable inference and driver
 pins from the worker. GPU baseline samples contain device usage and other compute PIDs before
 worker startup. The per-worker samples contain timestamps, query durations,
 device and worker-PID memory, and other compute PIDs. A null value means the
@@ -493,7 +489,7 @@ finite grace, and records actual exit/signal, result availability, wait and
 group recovery. A process remaining in an uninterruptible state or an
 unconfirmed group cleanup is not reported as success. This external stop is
 separate from the product's cooperative deadline and drain behavior; existing
-`internal/inference/goinfer/deadline_test.go`, `cancel_test.go`, and
+`internal/inference/native/deadline_test.go`, `cancel_test.go`, and
 `close_test.go` cover the latter behavior.
 Preparation uses ordinary file inputs and context-aware loops. A filesystem
 operation blocked uninterruptibly in the kernel may exceed the preparation

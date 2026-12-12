@@ -70,7 +70,7 @@ not establish model or generation equivalence.
 | `model_id`, `model_digest` | Explicit caller ID and digest of the actual loaded model bytes. Same ID with different bytes misses. |
 | `remote_model` | For OpenAI, the date-pinned API model snapshot; absent for local models. |
 | `backend`, `backend_pin`, `cuda_backend_pin` | Effective CPU/CUDA/WebGPU/OpenAI backend and pinned implementation releases. The unused CUDA pin is empty. |
-| `webgpu_backend_pin` | Pinned WebGPU backend module for the AMD Vulkan resident path. Present only when the effective backend is WebGPU. |
+| `webgpu_backend_pin` | Version of the native AMD Vulkan kernels for the `webgpu` selector. Present only when the effective backend is WebGPU. |
 | `compute_quant`, `kv_precision` | Actual compute quantization and effective KV precision. Runtime CPU projection uses `not-applicable` for unavailable CPU KV precision. |
 | `tokenizer` | `model_digest`, `backend_pin` identifying tokenizer contents/implementation. |
 | `template` | `family`, `source`, `renderer_version` for model template rendering. |
@@ -99,28 +99,18 @@ Local generation uses fixed greedy sampling. OpenAI uses `sampling_mode=provider
 
 ### Prefill policy
 
-`prefill` contains `exact`, `path`, `cpu_fast_attention`, `batched`,
-`batched_capability`, `fast`, `floor`, `chunk`. It is a model-load snapshot from
-public `ExactPrefill()`, `PrefillPath()` and `Knob()` values, not a later reread
-of process environment. `path` is a static CPU/CUDA/WebGPU/none policy identifier;
-`batched_capability` is static capability. Neither asserts the execution path
-of an individual request. Diagnostic reason strings are excluded.
+`prefill` records the selected implementation at load time. The local engine
+processes a prompt in bounded chunks. Each new generation starts at position
+zero and does not reuse a previous translation's KV or recurrent state.
 
-- CPU fast attention is enabled when ExactPrefill is false and
-  `GOINFER_CPU_FAST_ATTENTION != "0"`. CUDA-only fields are inactive on CPU.
-- CUDA batched policy uses `GOINFER_BATCHED_PREFILL != "0"`; CPU fast attention
-  is inactive. Fast selector trim/lowercase maps `0`, `false`, `off` to `off`,
-  `attn`/`gemm` to themselves, and other values to `both`.
-- Fast floor is a nonnegative integer or defaults to 512. Chunk is a positive
-  integer or defaults to 512, matching the pinned upstream default.
-- ExactPrefill disables fast attention/kernels and their floor. `fast=off`
-  ignores floor. **Chunk remains included whenever CUDA batched policy and
-  capability use it, including ExactPrefill and `fast=off`.** Without batched
-  policy or capability, fast, floor and chunk are inactive.
-- WebGPU records its batched switch and model's reported batched capability.
-  The CLI and acceptance worker remove `GOINFER_ATTN_KEYS` at startup to fix
-  attention selection to the pinned WebGPU default. The CUDA fast selector,
-  floor and chunk are inactive.
+- CPU uses the native CPU policy. The v1 canonical record continues to omit
+  GPU-specific switches and chunk size on CPU. CPU algorithm changes belong
+  in the native runtime version.
+- CUDA and AMD Vulkan record batched capability and the selected chunk size.
+  Their path IDs are `cuda` and `webgpu`. Both retain FP32 KV state.
+- No inherited GoInfer settings influence the new kernels. The inactive
+  `fast` and `floor` fields are `off` and zero. Older records retain their
+  existing serialization and are never migrated into the new profiles.
 
 Requested backend, decline reasons, timings, driver names and configured limits
 that are not effective are excluded. Changes to these diagnostics alone retain
@@ -227,7 +217,7 @@ No rescue replacement or automatic generation retry is added.
 
 ### Internal API connection
 
-Inside this module, with an already loaded `*goinfer.Engine` named `engine`, a
+Inside this module, with an already loaded `*native.Engine` named `engine`, a
 valid generation `policy`, `ctx` and matching limits, the terms-aware path is:
 
 ```go
@@ -319,7 +309,7 @@ absent. Existing task1–4 focused results can be reused when code is unchanged.
 | IS-2 source scope and every included source field | Single-field changes differ; key reorder is equal; empty/duplicate multiplicity differs; all units differ after metadata-only artifact change | `internal/identity/source_test.go`: `TestSourceIdentityFieldChanges`, `TestSourceIdentityKeysAndSnapshot`, `TestSourceIdentityProtectionOrder`; `internal/unit/identity_test.go`: `TestSourceIdentityWholeArtifactInvalidatesAllUnits` |
 | IS-2 raw bytes and immutability | CRLF/LF, spaces, composed/decomposed Unicode and invalid raw UTF-8 differ; input/accessor mutation leaves identities unchanged | `internal/unit/identity_test.go`: `TestSourceIdentityRawBytes`; `internal/identity/source_test.go`: `TestSourceIdentityKeysAndSnapshot`; `profile_test.go`: `TestProfileIdentitySnapshot` |
 | IS-2 full profile/model/prompt/glossary/schema/context | Every included field changes canonical bytes/digest/exact key; none/provided differ; unknown versions and malformed input error | `internal/identity/profile_test.go`: `TestProfileIdentityFieldChanges`, `TestProfileIdentityRejectsInvalidInput`; `source_test.go`: `TestSourceIdentityInvalidInput`, `TestSourceIdentityRejectsLossyJSONString` |
-| IS-3 effective backend/release/precision/policy/prompt | Effective changes differ; unused settings compare equal; request/info mismatch and unsupported context error; batched chunk differs even with fast off/ExactPrefill | `internal/localize/profile_test.go`: `TestCanonicalInferenceProfileEffectiveConditions`, `TestCanonicalInferenceProfileUnusedConditions`, `TestCanonicalInferenceProfileCUDA`, `TestCanonicalInferenceProfileRejectsMismatch`; `internal/identity/profile_test.go`: `TestProfileIdentityInactiveConditions`, `TestProfileIdentityBatchedChunkWithoutFastKernels`; `internal/inference/goinfer/info_test.go`; `internal/prompt/identity_test.go` |
+| IS-3 effective backend/release/precision/policy/prompt | Effective changes differ; unused settings compare equal; request/info mismatch and unsupported context error; batched chunk differs even with fast off/ExactPrefill | `internal/localize/profile_test.go`: `TestCanonicalInferenceProfileEffectiveConditions`, `TestCanonicalInferenceProfileUnusedConditions`, `TestCanonicalInferenceProfileCUDA`, `TestCanonicalInferenceProfileRejectsMismatch`; `internal/identity/profile_test.go`: `TestProfileIdentityInactiveConditions`, `TestProfileIdentityBatchedChunkWithoutFastKernels`; `internal/inference/native/info_test.go`; `internal/prompt/identity_test.go` |
 | IS-3 runtime projections preserve full key contract | Caller-owned runtime differences match; policy/context changes reject as appropriate; no-generation comparison retains policy schema | `internal/identity/profile_test.go`: `TestProfileIdentityEffectiveProjection`, `TestProfileIdentityModelProjectionRetainsPolicySchema` |
 | IS-4 preflight all requests and entry conditions | Later unit/segment or model mismatch errors with zero generation/commit/output; valid canonical export succeeds; empty/protection-only/fake entry retains checks | `internal/localize/canonical_pipeline_test.go`: `TestCanonicalInferenceProfilePreflightsAllRequests`, `TestCanonicalInferenceProfileSegmentedLaterUnitAndFullLimits`, `TestCanonicalInferenceProfileEntrySchemaAndLimits`, `TestCanonicalInferenceProfileNoGenerationEntry`, `TestCanonicalInferenceProfileFakeEntry`, `TestCanonicalInferenceProfileGenerationAndExport` |
 | IS-4 exact candidate requires current validation/full binding | Same key across imports still rejects old acceptance; malformed protected candidate errors; current valid candidate passes; legacy same-digest/session/unit mismatch rejects | `internal/validate/profile_test.go`: `TestCanonicalProfileExactCandidateStillRequiresValidation`, `TestCanonicalProfileBindingRequiresCompleteProfileAndCurrentImport`, `TestCanonicalProfileExactKeyEligibility`; `internal/artifact/compare_test.go`: `TestCompareFinalSegmentationProfileIdentity` |
@@ -339,7 +329,7 @@ Focused reproduction, when relevant code has changed (unchanged focused results
 need not be rerun before the Docker gate):
 
 ```sh
-CGO_ENABLED=0 go test ./internal/glossary ./internal/identity ./internal/unit ./internal/protect ./internal/validate ./internal/localize ./internal/artifact ./internal/prompt ./internal/inference ./internal/inference/goinfer ./internal/segment ./internal/tm -count=1
+CGO_ENABLED=0 go test ./internal/glossary ./internal/identity ./internal/unit ./internal/protect ./internal/validate ./internal/localize ./internal/artifact ./internal/prompt ./internal/inference ./internal/inference/native ./internal/segment ./internal/tm -count=1
 CGO_ENABLED=0 go test ./internal/identity -run 'TestExactKey|TestSourceIdentity|TestProfileIdentity' -count=1 -v
 ```
 

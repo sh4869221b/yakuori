@@ -15,7 +15,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
 var ErrBusy = errors.New("model registry is busy")
@@ -35,12 +35,12 @@ type document struct {
 type Registry struct {
 	paths   config.Paths
 	storage config.StoragePaths
-	open    func(context.Context, string, goinfer.Options) (inference.Engine, error)
+	open    func(context.Context, string, native.Options) (inference.Engine, error)
 }
 
 func New(paths config.Paths) *Registry {
-	return &Registry{paths: paths, storage: config.ResolveStoragePaths(paths), open: func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
-		return goinfer.OpenWithOptions(ctx, path, options)
+	return &Registry{paths: paths, storage: config.ResolveStoragePaths(paths), open: func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
+		return native.OpenWithOptions(ctx, path, options)
 	}}
 }
 

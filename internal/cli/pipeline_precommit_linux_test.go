@@ -17,7 +17,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/localize"
 	"github.com/sh4869221b/yakuori/internal/models"
 	"github.com/sh4869221b/yakuori/internal/prompt"
@@ -709,9 +709,9 @@ func TestPipelinePrecommitCLI(t *testing.T) {
 						case "open-cancel", "info-cancel", "profile-request-cancel":
 							fault = context.Canceled
 						case "unsupported":
-							fault = goinfer.ErrUnsupportedBackend
+							fault = native.ErrUnsupportedBackend
 						case "residency-vram-decline":
-							fault = goinfer.ErrCUDAResidency
+							fault = native.ErrCUDAResidency
 						}
 						for pass := 0; pass < 2; pass++ {
 							selected, expectedRow, hit := row, row, false

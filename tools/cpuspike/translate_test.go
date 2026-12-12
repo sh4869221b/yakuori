@@ -145,7 +145,7 @@ func TestMeasuredEngineGenerateRecordsRequestAndOutcome(t *testing.T) {
 		Identity: inference.RequestIdentity{
 			ModelSHA256: [32]byte{1},
 			Tokenizer: inference.TokenizerIdentity{
-				ModelSHA256: [32]byte{1}, BackendPin: "github.com/townsendmerino/goinfer@v0.20.0",
+				ModelSHA256: [32]byte{1}, BackendPin: "yakuori/native-v1",
 			},
 			Template:     inference.TemplateIdentity{Family: "qwen", Source: "fixture", RendererVersion: "v1"},
 			PromptSchema: 1,

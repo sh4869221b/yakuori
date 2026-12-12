@@ -20,7 +20,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/modelbundle"
 )
 
@@ -56,7 +56,7 @@ func newPullFixture(t *testing.T) *pullFixture {
 	f := &pullFixture{registry: r, payload: []byte("GGUF fixture bytes for pull")}
 	sum := sha256.Sum256(f.payload)
 	f.digest = hex.EncodeToString(sum[:])
-	r.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+	r.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -284,7 +284,7 @@ func TestPull(t *testing.T) {
 			sum := sha256.Sum256(f.payload)
 			f.digest = hex.EncodeToString(sum[:])
 			real := New(f.registry.paths).open
-			f.registry.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+			f.registry.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 				f.loaded = append(f.loaded, path)
 				return real(ctx, path, options)
 			}
@@ -410,7 +410,7 @@ func TestPull(t *testing.T) {
 		prepare: func(t *testing.T, f *pullFixture) {
 			ctx, cancel := context.WithCancel(context.Background())
 			f.runCtx = ctx
-			f.registry.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+			f.registry.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 				cancel()
 				f.loaded = append(f.loaded, path)
 				return nil, ctx.Err()
@@ -429,7 +429,7 @@ func TestPull(t *testing.T) {
 		prepare: func(t *testing.T, f *pullFixture) {
 			ctx, cancel := context.WithCancel(context.Background())
 			f.runCtx = ctx
-			f.registry.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+			f.registry.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 				f.loaded = append(f.loaded, path)
 				return &cancelOnCloseEngine{cancel: cancel}, nil
 			}
@@ -479,7 +479,7 @@ func TestPull(t *testing.T) {
 				t.Skip("permission failure requires non-root")
 			}
 			open := f.registry.open
-			f.registry.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+			f.registry.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 				engine, err := open(ctx, path, options)
 				if err := os.Chmod(f.registry.paths.Data, 0o500); err != nil {
 					t.Fatal(err)

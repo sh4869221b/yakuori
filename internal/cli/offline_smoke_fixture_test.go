@@ -16,7 +16,7 @@ import (
 )
 
 // The fixture constants are the repository pin for the Qwen GGUF that
-// ci/cpu-spike.Dockerfile and internal/inference/goinfer/cpu_smoke_test.go use;
+// ci/cpu-spike.Dockerfile and internal/inference/native/cpu_smoke_test.go use;
 // this matrix takes the owned copy of that fixture and never acquires a model.
 const (
 	offlineSmokeSHA256          = "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"

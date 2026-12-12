@@ -32,7 +32,7 @@ RUN for tool in cc gcc g++ c++ clang clang++ cmake; do \
     && python3 ci/test-long-context-supervisor.py \
     && test -z "$(gofmt -l tools/cpuspike)" \
     && go build -o /cpuspike ./tools/cpuspike \
-    && go test -c -tags cpusmoke -o /cpu-wrapper-smoke.test ./internal/inference/goinfer \
+    && go test -c -tags cpusmoke -o /cpu-wrapper-smoke.test ./internal/inference/native \
     && go test -c -tags cpusmoke -o /w3-cpu-smoke.test ./internal/cli
 COPY --from=model /model.gguf /model.gguf
 ENTRYPOINT ["/usr/bin/time", "-v", "/cpuspike", "/model.gguf"]

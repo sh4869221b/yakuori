@@ -32,7 +32,7 @@ yakuori/
 | 入力のunit化 | `internal/adapter/text/`, `internal/unit/`, `internal/segment/` | text adapterは全文を1 unitとして扱う |
 | 保護・受理判定 | `internal/protect/`, `internal/validate/` | 復元と検証 |
 | identity・翻訳メモリ | `internal/identity/`, `internal/tm/` | 永続identityと完全一致SQLite |
-| 推論契約・backend | `internal/inference/`, `internal/inference/goinfer/` | backend非依存requestとloader |
+| 推論契約・backend | `internal/inference/`, `internal/inference/native/` | backend非依存requestとloader |
 | モデル・設定 | `internal/models/`, `internal/config/` | ローカルGGUF / PLaMo bundleとXDGパス |
 | artifact・公開 | `internal/artifact/`, `internal/publication/` | artifact検証とLinux公開復旧 |
 | 基盤の契約 | `docs/foundation.md`, `docs/source-profile-identity.md`, `docs/sqlite-feasibility.md` | 実装の前提 |
@@ -68,7 +68,7 @@ LSPで確認済みの主要シンボル。シンボル単位の参照数はダ�
 
 - Coreは全unitの保護・planを先に完成させ、unitごとに生成・復元・Validate（TM候補は再検証）を行う。全件成功後にartifact検証 → TM commit → 出力へ進む。
 - CUDA経路は `cuda` tag、`linux/amd64`、NVIDIA driverを前提とする。
-- AMD WebGPU経路は `gpu` tag、`CGO_ENABLED=1`、`linux/amd64`、単一のAMD discrete Vulkan adapterを前提とする。
+- AMD経路は `gpu` tag、`CGO_ENABLED=0`、`linux/amd64`、単一のAMD discrete Vulkan adapterとhost-visible VRAMを前提とする。`webgpu` は既存のCLI名。
 - arm64の確認はcross-buildのみ。unit testの成功は実推論の成功を意味しない。
 - `tools/cpuspike`、`tools/w3spike`、`research/publication` は研究用として分離されている。
 
@@ -89,5 +89,5 @@ docker build --progress=plain -f ci/Dockerfile .
 - CLIで実装済みなのはhelp・doctor・models・whole-file textの`translate`と`localize`。CLIに接続した形式をWitcher 3 production adapterや実MOD対応と混同しない。
 - `ci/verify.sh` はcgo負例・依存監査、gofmt・build・test・vet、arm64 cross-buildを検証する。
 - `ci/Dockerfile` はclean gate用。CPU・CUDA・長文脈の調査資料と、`docs/evidence/` の結果を区別する。
-- goinfer本体・CUDA・WebGPUの v0.25.0 を同じfork `bb3ca6430d39`へreplace、x/sys `0.49.0`、modernc SQLite `1.61.1`。
+- ローカル推論は `internal/inference/native/` に集約し、形式解析とCPU演算には aikit/v2 を使う。
 - 第三者通知は `THIRD_PARTY_NOTICES.md` と `licenses/` を参照する。

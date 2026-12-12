@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
 func TestManagedRegistryFailures(t *testing.T) {
@@ -44,7 +44,7 @@ func TestManagedRegistryFailures(t *testing.T) {
 			case "invalid ID":
 				_, err = r.Import(context.Background(), "../escape", source)
 			case "load failure":
-				r.open = func(context.Context, string, goinfer.Options) (inference.Engine, error) {
+				r.open = func(context.Context, string, native.Options) (inference.Engine, error) {
 					return nil, errors.New("unsupported model")
 				}
 				_, err = r.Import(context.Background(), "two", source)
@@ -65,7 +65,7 @@ func TestManagedRegistryFailures(t *testing.T) {
 					t.Skip("permission failure requires non-root")
 				}
 				open := r.open
-				r.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+				r.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 					engine, err := open(ctx, path, options)
 					if err := os.Chmod(r.paths.Data, 0o500); err != nil {
 						t.Fatal(err)

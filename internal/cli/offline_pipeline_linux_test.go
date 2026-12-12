@@ -16,7 +16,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/models"
 )
 
@@ -224,7 +224,7 @@ func runOfflinePipelineCase(t *testing.T, name string) {
 	s := f.observe(t, e, out, diag)
 	s.DispatchReturnCode = &code
 	x := f.expectation(row, false, fault)
-	if name == "cuda-unsupported" && !errors.Is(openErr, goinfer.ErrUnsupportedBackend) {
+	if name == "cuda-unsupported" && !errors.Is(openErr, native.ErrUnsupportedBackend) {
 		t.Errorf("actual CUDA opener did not return unsupported backend: %v", openErr)
 	}
 	if name == "model-missing" && !errors.Is(openErr, os.ErrNotExist) {

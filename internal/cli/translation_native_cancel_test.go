@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/localize"
 	"github.com/sh4869221b/yakuori/internal/models"
 )
 
 type translationCancelEngine struct {
-	*goinfer.Engine
+	*native.Engine
 	restore         func()
 	returned        bool
 	restored        bool
@@ -72,7 +72,7 @@ func TestTranslationNativeCancellation(t *testing.T) {
 		if err != nil {
 			return "", nil, err
 		}
-		native, ok := engine.(*goinfer.Engine)
+		native, ok := engine.(*native.Engine)
 		if !ok {
 			return "", nil, errors.Join(errors.New("expected native engine"), engine.Close())
 		}

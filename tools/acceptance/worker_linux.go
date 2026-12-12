@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime/debug"
 	"time"
@@ -31,7 +32,14 @@ type WorkerRequest struct {
 	ModelPaths                         config.Paths
 }
 
-const webGPUModule = "github.com/townsendmerino/goinfer/backend/webgpu"
+const (
+	goinferModule = "github.com/townsendmerino/goinfer"
+	goinferFork   = "github.com/sh4869221b/goinfer"
+	webGPUModule  = goinferModule + "/backend/webgpu"
+	aikitModule   = "github.com/townsendmerino/aikit/v2"
+	puregoModule  = "github.com/ebitengine/purego"
+	cudaModule    = "github.com/eitamring/gocudrv"
+)
 
 type BuildInfo struct {
 	Revision         string            `json:"revision"`
@@ -62,12 +70,23 @@ func CurrentBuild() BuildInfo {
 			}
 			if dep.Replace != nil {
 				out.Modules[dep.Path] = dep.Replace.Version
+				switch dep.Path {
+				case aikitModule, puregoModule, cudaModule:
+					out.Modules[dep.Path] = dep.Replace.Path + "@" + dep.Replace.Version
+				}
 			} else {
 				out.Modules[dep.Path] = dep.Version
 			}
 		}
 	}
 	return out
+}
+
+func (b BuildInfo) matches(worker BuildInfo) bool {
+	return b.Revision != "" && b.Modified != "" &&
+		b.Revision == worker.Revision && b.Modified == worker.Modified &&
+		b.GoVersion == worker.GoVersion && b.WebGPUModulePath == worker.WebGPUModulePath &&
+		maps.Equal(b.Modules, worker.Modules)
 }
 
 type WorkerResult struct {

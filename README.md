@@ -4,7 +4,7 @@
 
 ## 状態
 
-#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate 0.8Bは実modelのCPU int4で英日・日英とTM再利用を確認済みです。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の人手評価はv1後の作業です。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
+#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate の 0.8B・2B・8B・31B は独自の推論実装で扱います。対応形式と実測条件は[PLaMo 3 の導入手順](docs/plamo3.md)に記載しています。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の人手評価はv1後の作業です。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
 
 - [実装計画とissue index](https://github.com/sh4869221b/yakuori/issues/1)
 - [PLaMo 3 Translateの導入・実モデル検証](docs/plamo3.md)（Built with PLaMo）
@@ -14,9 +14,9 @@
 
 ## v1の採用方針
 
-- Linux、Go 1.27。標準CPUビルド・CIとoptional CUDAは `CGO_ENABLED=0`。Linux/amd64のAMD向けWebGPU専用ビルドは `CGO_ENABLED=1 -tags gpu` で明示選択
-- 新規の実モデル翻訳・検証には PLaMo 3 Translate 0.8B（登録例のIDは `plamo3-08b`）を使います。実推論の確認済み環境はLinux/amd64のCPU int4です。モデル、機能、実行環境の条件がそろわない項目は理由付きで未実施とし、実行して失敗した項目は失敗と記録します。[導入手順・適用範囲](docs/plamo3.md#real-model-runs)
-- goinferはwrapper内へ閉じ、TMは`database/sql`とCGO-free SQLiteを使用します。採用済みの依存pin、text-v1上限とmodel fixtureは[基盤契約](docs/foundation.md)および受入れ記録を参照してください
+- Linux、Go 1.27.3。CPU・CUDA・AMD Vulkan はいずれも `CGO_ENABLED=0` でビルドします。Linux/amd64 で CUDA は `-tags cuda`、AMD は `-tags gpu` を指定します。
+- 新規の実モデル翻訳・検証には PLaMo 3 Translate 0.8B（登録例のIDは `plamo3-08b`）を使います。Linux/amd64 の CPU と Radeon RX 9070 XT で英日・日英を確認しています。モデル、機能、実行環境の条件がそろわない項目は理由付きで未実施とし、実行して失敗した項目は失敗と記録します。[導入手順・適用範囲](docs/plamo3.md#real-model-runs)
+- ローカルの推論・トークン化・生成は `internal/inference/native` が担当し、ファイル形式の解析と CPU 演算に aikit/v2 を使います。TMは`database/sql`とCGO-free SQLiteを使用します。採用済みの依存pin、text-v1上限とmodel fixtureは[基盤契約](docs/foundation.md)および受入れ記録を参照してください
 - 未検証candidateを確定せず、1 unitでも失敗なら成果fileを公開しない。生成の自動retryなし
 - TMはsource/profileの完全一致＋現在unitでの再検証
 - 最終staged artifact検証 → 短いTM commit → 安全なpublish。既存outputは既定拒否、明示時のみ置換
@@ -77,20 +77,20 @@ importされた原文のkey関係（LE4 byteのopaque keyをIDへ結び付ける
 
 ## AMD GPUでの実行
 
-以下はIndex-Translate-2B Q4_K_Mを `index-translate` として登録した環境で、2026年11月22日のAMD経路を再現する例です。PLaMoのWebGPU実推論は未検証です。[RX 9070 XTの実測記録](docs/evidence/acceptance/amd-webgpu-run-2026-11-22.md)
+既存の `--backend webgpu` で、AMD GPU 上の Vulkan 計算カーネルを直接実行します。
+Linux/amd64、Vulkan 1.2 以降のローダーとドライバー、CPU からマップできる VRAM
+（Resizable BAR）が必要です。モデルと KV キャッシュが収まらない場合はエラーになります。
+CPU への自動切り替えはありません。Vulkan から見えるアダプターは AMD の単体 GPU 1台に限定します。
+複数の ICD がある場合は、対象の ICD JSON を `VK_DRIVER_FILES` で指定できます。
 
-Linux/amd64のAMD専用ビルドにはCコンパイラが必要です。実行環境にはVulkan loaderと
-AMD GPU向けのVulkan driverを用意します。現在の対象は、プロセスに見えるVulkan
-adapterがAMDのdiscrete GPU 1台だけの構成です。複数のICDが有効な環境では、
-対象GPUのICD JSONを `VK_DRIVER_FILES` で指定できます。
-AMDを指定した下記コマンドは、GPU初期化前に表示接続を無効にした環境で同じプロセスを
-起動し直します。GPUの初期化またはモデルのresident実行が成立しない場合はエラーになります。
+以下は [PLaMo 3 Translate 0.8B を登録](docs/plamo3.md#get-and-select-the-model)した場合の例です。
+大きいサイズを使う場合は、[モデル別のファイルと実測](docs/plamo3.md#real-model-runs)を参照してください。
 
 ```sh
-CGO_ENABLED=1 GOTOOLCHAIN=local go build -tags gpu -o ./yakuori-webgpu ./cmd/yakuori
-./yakuori-webgpu models use index-translate
-./yakuori-webgpu doctor --check-model --backend webgpu
-./yakuori-webgpu translate --source-language en --target-language ja --game qa --artifact sample --backend webgpu ./source.txt
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -tags gpu -o ./yakuori-gpu ./cmd/yakuori
+./yakuori-gpu models use plamo3-08b
+./yakuori-gpu doctor --check-model --backend webgpu
+./yakuori-gpu translate --source-language en --target-language ja --game qa --artifact sample --backend webgpu ./source.txt
 ```
 
 W3翻訳でも `localize --format w3strings` に `--backend webgpu` を指定します。
@@ -135,7 +135,7 @@ go test -count=1 -tags cuda,offlinesmoke ./internal/cli \
 
 ## ローカルmodelの登録
 
-GGUFとPLaMo 3 checkpointはsourceから個人用の管理copyへ登録します。PLaMoはdirectoryを指定し、tokenizer・template・license・weightsを一つのartifactへ封入します。[対応形式と取得手順](docs/plamo3.md)を参照してください。sourceは変更・削除せず、登録IDは一意で既存IDを置換できません。importだけでは選択されないため、使うIDを明示してください。`models verify` は管理copyの登録時SHA-256とsizeを照合し、Engineも実際のload snapshotを同じ登録SHA-256と照合します。CPU/CUDAは同じ登録artifactのmodel・tokenizerを使います。
+GGUFとPLaMo 3 checkpointはsourceから個人用の管理copyへ登録します。PLaMo 3 の GGUF はファイルを指定します。BF16 はディレクトリを指定し、tokenizer・template・license・分割を含む weights を一つの artifact へ封入します。[対応形式と取得手順](docs/plamo3.md)を参照してください。sourceは変更・削除せず、登録IDは一意で既存IDを置換できません。importだけでは選択されないため、使うIDを明示してください。`models verify` は管理copyの登録時SHA-256とsizeを照合し、Engineも実際のload snapshotを同じ登録SHA-256と照合します。CPU・CUDA・AMD は同じ登録 artifact の model・tokenizer を使います。
 
 `models pull` は絶対HTTPS URLからGGUFを一度だけ取得します。`--id`・`--sha256`（64桁小文字hex）・`--size`（正のbyte数）・`--digest-source`（空白を不可とする出所の申告）をURLより前に置き、位置引数はURL一個です。URLはhost必須でuserinfo・fragmentは不可、redirectはHTTPSのみ・最大10要求、HTTPは200のみ、1回の取得は30分で打ち切ります。retryと中断resumeはなく、半端なstageは再接続せず消します。受信bytesの実測が期待size・期待SHA-256（Content-Lengthは補助情報であり受入れ根拠ではない）に一致し、そのstageがCPU loader・tokenizerに受理されてCloseできるときだけ登録します。`--digest-source` は出所を示す利用者の申告で、独立検証済みの配布保証としては扱えません。取得は自動Useせず、選択済みmodelも既存IDも変えません。取得前にstderrへ引用・エスケープした期待値を一度だけ出力し、この出力に失敗したら通信しません。通常の失敗とSIGINT/SIGTERM取消しは当該実行のstageだけを削除し、旧model・旧選択を保持します。commitがregistry renameを通した後は取消し・出力失敗でも巻き戻さず、登録済みであることを区別して報告します。SIGKILL等の残骸は `<Data>/models/.pull-*` に保持され、自動公開・自動削除はしません。
 
