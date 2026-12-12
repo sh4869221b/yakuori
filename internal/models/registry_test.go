@@ -10,7 +10,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
 type testEngine struct {
@@ -24,7 +24,7 @@ func fixture(t *testing.T) (*Registry, string) {
 	t.Helper()
 	root := t.TempDir()
 	r := New(config.Paths{Config: filepath.Join(root, "config"), Data: filepath.Join(root, "data"), Cache: filepath.Join(root, "cache"), State: filepath.Join(root, "state")})
-	r.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+	r.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -145,7 +145,7 @@ func TestModelIDInputBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		write(t, r.storage.ConfigFile, []byte(`{"schema":1,"selected_model":"../escape"}`))
-		r.open = func(context.Context, string, goinfer.Options) (inference.Engine, error) {
+		r.open = func(context.Context, string, native.Options) (inference.Engine, error) {
 			t.Fatal("opened engine with invalid persisted ID")
 			return nil, nil
 		}
@@ -164,7 +164,7 @@ func TestRegistryEngineBinding(t *testing.T) {
 				t.Fatal(err)
 			}
 			open := r.open
-			r.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+			r.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 				if options.Backend != backend || options.SnapshotDir != r.storage.SnapshotDir || options.ExpectedModelSHA256 == nil {
 					t.Fatal("unbound engine options")
 				}
@@ -186,7 +186,7 @@ func TestImportPublishPreservesConcurrentDestination(t *testing.T) {
 	r, source := fixture(t)
 	open := r.open
 	destination := filepath.Join(r.storage.ModelsDir, "one")
-	r.open = func(ctx context.Context, path string, options goinfer.Options) (inference.Engine, error) {
+	r.open = func(ctx context.Context, path string, options native.Options) (inference.Engine, error) {
 		engine, err := open(ctx, path, options)
 		if err := os.Mkdir(destination, 0o700); err != nil {
 			t.Fatal(err)

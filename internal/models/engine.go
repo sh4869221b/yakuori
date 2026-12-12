@@ -7,14 +7,14 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
-func (r *Registry) options(entry Entry, backend string) goinfer.Options {
+func (r *Registry) options(entry Entry, backend string) native.Options {
 	digestBytes, _ := hex.DecodeString(entry.SHA256) // Entry was validated at the registry boundary or computed by Import.
 	var digest [32]byte
 	copy(digest[:], digestBytes)
-	return goinfer.Options{Backend: backend, ComputeQuant: "int4", ContextTokens: config.DefaultLimits().ContextTokens, ExpectedModelSHA256: &digest, SnapshotDir: r.storage.SnapshotDir}
+	return native.Options{Backend: backend, ComputeQuant: "int4", ContextTokens: config.DefaultLimits().ContextTokens, ExpectedModelSHA256: &digest, SnapshotDir: r.storage.SnapshotDir}
 }
 
 // OpenSelected binds the selected ID to the actual Engine snapshot identity.

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +20,64 @@ func TestEffectiveWebGPUPin(t *testing.T) {
 	}
 	if _, err := effectiveWebGPUPin(module, "v0.0.0-20261106011512-000000000000", source); err == nil {
 		t.Fatal("a stale worker pin matched a new WebGPU module replacement")
+	}
+}
+
+func TestTargetNativeInferencePins(t *testing.T) {
+	const mod = "require (\n\tgithub.com/townsendmerino/aikit/v2 v2.2.1\n\tgithub.com/ebitengine/purego v0.11.2\n)\n"
+	read := func(path string) ([]byte, error) {
+		switch path {
+		case "internal/inference/native/engine.go":
+			return []byte("const backendPin = \"yakuori/native-v1\"\n"), nil
+		case "internal/inference/native/webgpu.go":
+			return []byte("const webGPUBackendPin = \"yakuori/vulkan-v1\"\n"), nil
+		default:
+			return nil, os.ErrNotExist
+		}
+	}
+	pins := make(map[string]string)
+	amd, err := targetInferencePins([]byte(mod), read, pins)
+	want := map[string]string{
+		"inference_runtime": "yakuori/native-v1",
+		"gpu_backend":       "yakuori/vulkan-v1",
+		"aikit":             "github.com/townsendmerino/aikit/v2@v2.2.1",
+		"gpu_driver_module": "github.com/ebitengine/purego@v0.11.2",
+	}
+	if err != nil || !amd || !maps.Equal(pins, want) {
+		t.Fatalf("AMD=%t pins=%v error=%v, want AMD and pins %v", amd, pins, err, want)
+	}
+	for _, line := range []string{
+		"replace github.com/ebitengine/purego => ../purego\n",
+		"require github.com/townsendmerino/goinfer v0.27.0\n",
+	} {
+		if _, err := targetInferencePins([]byte(mod+line), read, make(map[string]string)); err == nil {
+			t.Fatalf("accepted target module mismatch in %q", line)
+		}
+	}
+}
+
+func TestNativeGPUOfflineEvidenceRequiresRuntimeAndModules(t *testing.T) {
+	required := requirement{"R10.gpu-offline", "gpu-offline"}
+	record := index{TargetRevision: "current"}
+	pins := map[string]string{
+		"inference_runtime": "yakuori/native-v1",
+		"aikit":             "github.com/townsendmerino/aikit/v2@v2.2.1",
+		"gpu_backend":       "yakuori/vulkan-v1",
+		"gpu_driver_module": "github.com/ebitengine/purego@v0.11.2",
+	}
+	s := source{
+		Kind: required.kind, Status: "pass", Revision: record.TargetRevision, Covers: []string{required.id},
+		Location: "https://example.invalid/run", Command: "run test", Environment: "test host", Pins: maps.Clone(pins),
+	}
+	if err := checkSource(".", s, required, record, pins); err != nil {
+		t.Fatal(err)
+	}
+	for pin := range pins {
+		s.Pins = maps.Clone(pins)
+		s.Pins[pin] = "stale"
+		if err := checkSource(".", s, required, record, pins); err == nil || !strings.Contains(err.Error(), "pin mismatch for "+pin) {
+			t.Fatalf("stale %s validation error = %v", pin, err)
+		}
 	}
 }
 

@@ -33,15 +33,20 @@ func TestPlamoCPUCLI(t *testing.T) {
 	if copyErr != nil || closeErr != nil || fmt.Sprintf("%x", hash.Sum(nil)) != "7c9f0066d166c075bdbe83ada3d444e08bd7a6ee3f345f47a1f3c442aa6898c5" {
 		t.Fatal("unverified PLaMo 0.8B weights")
 	}
+	testPlamoCLI(t, source, "plamo3-08b", "cpu")
+}
+
+func testPlamoCLI(t *testing.T, source, id, backend string) {
+	t.Helper()
 	root := t.TempDir()
 	paths := config.Paths{Config: filepath.Join(root, "config"), Data: filepath.Join(root, "data"), Cache: filepath.Join(root, "cache"), State: filepath.Join(root, "state")}
 	registry := models.New(paths)
 	ctx := context.Background()
-	entry, err := registry.Import(ctx, "plamo3-08b", source)
+	entry, err := registry.Import(ctx, id, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.Use(ctx, "plamo3-08b"); err != nil {
+	if err := registry.Use(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	decoded, err := hex.DecodeString(entry.SHA256)
@@ -59,19 +64,27 @@ func TestPlamoCPUCLI(t *testing.T) {
 			if err := os.WriteFile(path, []byte(test.input), 0600); err != nil {
 				t.Fatal(err)
 			}
-			command, _, err := parseTranslation("translate", []string{"--source-language", test.from, "--target-language", test.to, "--game", "plamo-smoke", "--artifact", test.name, "--backend", "cpu", path})
+			command, _, err := parseTranslation("translate", []string{"--source-language", test.from, "--target-language", test.to, "--game", "plamo-smoke", "--artifact", test.name, "--backend", backend, path})
 			if err != nil {
 				t.Fatal(err)
 			}
+			want := test.want
 			for attempt := range 2 {
 				var stdout bytes.Buffer
 				observation := &localize.AcceptanceObservation{}
-				details := &AcceptanceDetails{ExpectedModelID: "plamo3-08b", ExpectedModelSHA256: modelSHA}
+				details := &AcceptanceDetails{ExpectedModelID: id, ExpectedModelSHA256: modelSHA}
 				result, err := command.executeObserved(ctx, &stdout, paths, registry.OpenSelected, observation, details)
-				if err != nil || !result.TMCommitted || stdout.String() != test.want {
+				// Different size and quantization choices may use different wording.
+				if backend == "webgpu" && attempt == 0 {
+					want = stdout.String()
+				}
+				if err != nil || !result.TMCommitted || want == "" || stdout.String() != want {
 					t.Fatalf("translation failed: result=%+v err=%v output=%q", result, err, stdout.String())
 				}
-				if details.Info.Backend != "cpu" || details.Info.ComputeQuant != "int4" || details.Info.Template.Family != "pfml3-translation-v1" || details.Info.Prompt.Variant != "plamo3-translation" {
+				if details.Info.Backend != backend || details.Info.Template.Family != "pfml3-translation-v1" ||
+					details.Info.Prompt.Variant != "plamo3-translation" ||
+					backend == "cpu" && details.Info.ComputeQuant != "int4" ||
+					backend == "webgpu" && (!details.Info.ResidentActive || details.Info.KVPrecision != "f32") {
 					t.Fatalf("unexpected model info: %+v", details.Info)
 				}
 				expectedCalls := 1

@@ -12,7 +12,7 @@ import (
 )
 
 // pullSmokeDigest is the SHA-256 that ci/cpu-spike.Dockerfile:24 and
-// internal/inference/goinfer/cpu_smoke_test.go:42 pin for the Qwen revision
+// internal/inference/native/cpu_smoke_test.go:42 pin for the Qwen revision
 // ebb2015119c907b064c512bf053e945850b5875f.
 const pullSmokeDigest = "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"
 

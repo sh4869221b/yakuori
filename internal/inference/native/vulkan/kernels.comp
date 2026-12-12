@@ -1,0 +1,327 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// One shader module, specialized at pipeline creation. Matrix format and
+// prompt tile width are uniform across a dispatch and need no runtime switch.
+layout(local_size_x=128) in;
+layout(constant_id=0) const uint op=0;
+layout(constant_id=1) const uint formatID=0;
+layout(constant_id=2) const uint tile=1;
+layout(buffer_reference, std430, buffer_reference_align=4) buffer F {float x[];};
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer U {uint x[];};
+layout(buffer_reference, std430, buffer_reference_align=16) readonly buffer V {vec4 x[];};
+layout(push_constant, std430) uniform Push {
+    U control;
+    F a,b,c,d,e,f,g,h,i;
+    uint u[12];
+} p;
+
+#define lane gl_LocalInvocationID.x
+#define group gl_WorkGroupID.x
+#define token gl_WorkGroupID.y
+#define position p.control.x[0]
+#define countTokens p.control.x[1]
+
+const uint F32=0, F16=1, BF16=2, I8=3, I4=4, Q2K=5, Q3K=6, Q4K=7, Q5K=8, Q6K=9;
+const uvec4 shifts=uvec4(0,8,16,24);
+const float lowest=-3.402823466e38;
+shared float partials[4];
+shared float vectorData[256];
+shared float scores[256];
+
+float reduce(float x, bool maximum) {
+    float a=maximum ? subgroupMax(x) : subgroupAdd(x);
+    if (subgroupElect()) partials[gl_SubgroupID]=a;
+    barrier();
+    float y=partials[0];
+    for (uint j=1;j<gl_NumSubgroups;++j)
+        y=maximum ? max(y,partials[j]) : y+partials[j];
+    barrier();
+    return y;
+}
+
+float sigmoid(float x) {return 1.0/(1.0+exp(-x));}
+float silu(float x) {return x*sigmoid(x);}
+uint byteAt(U src,uint n) {return (src.x[n>>2]>>((n&3)*8))&255;}
+float halfAt(U src,uint n) {return unpackHalf2x16(src.x[n>>2])[(n>>1)&1];}
+// Q3_K and Q6_K alternate 4-byte and 2-byte block alignment.
+uint wordAt(U src,uint n) {
+    uint a=src.x[n>>2];
+    return (n&2)==0 ? a : (a>>16)|(src.x[(n>>2)+1]<<16);
+}
+
+vec4 read4(F a,uint i) {return V(a).x[i>>2];}
+
+// Four adjacent weights from one GGML super-block or a native int4 group.
+// Preserve file-order K blocks and dequantize in registers, including the
+// asymmetric minima and high planes used by the mixed-precision GGUFs.
+vec4 weight4(uint row,uint j) {
+    U w=U(p.a);
+    uint index=row*p.u[0]+j;
+    if (formatID==F32) return read4(p.a,index);
+    if (formatID==F16) return vec4(unpackHalf2x16(w.x[index>>1]),unpackHalf2x16(w.x[(index>>1)+1]));
+    if (formatID==BF16) {
+        uint a=w.x[index>>1],b=w.x[(index>>1)+1];
+        return uintBitsToFloat(uvec4(a<<16,a&0xffff0000u,b<<16,b&0xffff0000u));
+    }
+    if (formatID==I8) {
+        ivec4 values=ivec4(uvec4(w.x[index>>2])<<uvec4(24,16,8,0))>>24;
+        return vec4(values)*p.b.x[row];
+    }
+    if (formatID==I4) {
+        uint code=w.x[index>>3]>>((index&4)*4);
+        vec4 v=vec4((uvec4(code)>>uvec4(0,4,8,12))&15)-8.0;
+        return v*halfAt(U(p.b),(index>>5)*2);
+    }
+    uint block=index>>8, sub=(j&255)>>5, within=j&31;
+    uint side=sub>>2, part=sub&3, g=(j&255)>>4;
+    if (formatID==Q2K) {
+        uint base=block*84;
+        uint s=byteAt(w,base+g);
+        uint bits=w.x[(base+16+side*32+within)>>2];
+        vec4 codes=vec4((uvec4(bits)>>(shifts+2*part))&3);
+        vec2 factors=unpackHalf2x16(w.x[(base+80)>>2]);
+        return codes*(factors.x*float(s&15))-factors.y*float(s>>4);
+    }
+    if (formatID==Q3K) {
+        uint base=block*110;
+        uint lo=(byteAt(w,base+96+(g&7))>>((g>>3)*4))&15;
+        uint hi=(byteAt(w,base+104+(g&3))>>((g>>2)*2))&3;
+        float scale=halfAt(w,base+108)*float(int(lo|(hi<<4))-32);
+        uint bits=wordAt(w,base+32+side*32+within);
+        uvec4 neg=4u-(((uvec4(wordAt(w,base+within))>>(shifts+sub))&1u)<<2);
+        return scale*(vec4((uvec4(bits)>>(shifts+2*part))&3)-vec4(neg));
+    }
+    if (formatID==Q4K || formatID==Q5K) {
+        bool five=formatID==Q5K;
+        uint base=block*(five?176:144),s=base+4;
+        uint a=byteAt(w,s+sub),b=byteAt(w,s+sub+4);
+        uint scale=sub<4 ? a&63 : (b&15)|((byteAt(w,s+sub-4)>>6)<<4);
+        uint offset=sub<4 ? b&63 : (b>>4)|((a>>6)<<4);
+        uint info=w.x[(base+(five?48:16)+(sub>>1)*32+within)>>2];
+        uvec4 codes=(uvec4(info)>>(shifts+(sub&1)*4))&15;
+        if (five) codes|=((uvec4(w.x[(base+16+within)>>2])>>(shifts+sub))&1)<<4;
+        vec2 factors=unpackHalf2x16(w.x[base>>2]);
+        return vec4(codes)*(factors.x*float(scale))-factors.y*float(offset);
+    }
+    uint base=block*210;
+    uint low=wordAt(w,base+side*64+(part&1)*32+within);
+    uint high=wordAt(w,base+128+side*32+within);
+    uvec4 codes=((uvec4(low)>>(shifts+4*(part>>1)))&15)|(((uvec4(high)>>(shifts+2*part))&3)<<4);
+    int scale=int(byteAt(w,base+192+g)<<24)>>24;
+    return (vec4(codes)-32.0)*(halfAt(w,base+208)*float(scale));
+}
+
+void embedding() {
+    uint col=group*512+lane*4;
+    if (col>=p.u[0]) return;
+    vec4 v=weight4(p.control.x[2+token],col);
+    for(uint i=0;i<4;++i) p.c.x[token*p.u[0]+col+i]=v[i];
+}
+
+// Decode uses one wave per row. For prefill the wave holds a four-row by
+// eight-token tile in registers, so each activation feeds four dot products
+// and each unpacked weight feeds eight. Accumulation stays in float32.
+void project() {
+    uint wave=(group+gl_WorkGroupID.z*gl_NumWorkGroups.x)*gl_NumSubgroups+gl_SubgroupID;
+    uint row=wave*(tile==1 ? 1 : 4);
+    if (row>=p.u[1]) return;
+    uint start=token*tile;
+    vec4 acc[8];
+    for(uint t=0;t<tile;++t) acc[t]=vec4(0);
+    for(uint j=4*gl_SubgroupInvocationID;j<p.u[0];j+=4*gl_SubgroupSize) {
+        vec4 w0=weight4(row,j);
+        vec4 w1,w2,w3;
+        if (tile>1) {
+            w1=weight4(row+1,j);
+            w2=weight4(row+2,j);
+            w3=weight4(row+3,j);
+        }
+        for(uint t=0;t<tile;++t) {
+            uint at=min(start+t,p.u[4]-1);
+            vec4 x=read4(p.c,at*p.u[0]+j);
+            acc[t].x+=dot(w0,x);
+            if(tile>1) acc[t].yzw+=vec3(dot(w1,x),dot(w2,x),dot(w3,x));
+        }
+    }
+    for(uint t=0;t<tile;++t) {
+        vec4 v=subgroupAdd(acc[t]);
+        if (subgroupElect() && start+t<p.u[4]) {
+            for (uint i=0;i<(tile==1 ? 1 : 4);++i) {
+                float value=v[i];
+                if(p.u[5]!=0) value+=p.e.x[row+i];
+                p.d.x[(start+t)*p.u[2]+p.u[3]+row+i]=value;
+            }
+        }
+    }
+}
+
+void norm() {
+    uint n=p.u[0], base=group*n;
+    bool scaled=p.u[3]!=0;
+    float inv=1;
+    if(scaled) {
+        float sum=0;
+        for (uint j=lane;j<n;j+=128) {float v=p.a.x[base+j];sum+=v*v;}
+        inv=inversesqrt(reduce(sum,false)/float(n)+uintBitsToFloat(p.u[1]));
+    }
+    for (uint j=lane;j<n;j+=128) {
+        float v=p.a.x[base+j];
+        if (scaled) v*=inv*p.b.x[j];
+        if (p.u[2]!=0) v+=p.c.x[base+j];
+        p.c.x[base+j]=v;
+    }
+}
+
+// Normalize the full Q/K head before rotating only its rotary dimensions.
+// Global PLaMo layers apply the YaRN concentration to both rotated operands.
+void rope() {
+    uint n=p.u[0],heads=p.u[1],kv=p.u[2],halfRot=p.u[3]/2;
+    uint step=n*(1+p.u[8]),width=heads*step+2*kv*n;
+    bool isKey=group>=heads;
+    uint base=token*width+(isKey?heads*step+(group-heads)*n:group*step);
+    float total=0;
+    for(uint i=lane;i<n;i+=128) {
+        float x=p.a.x[base+i];
+        vectorData[i]=x;
+        total+=x*x;
+    }
+    if(p.u[9]!=0) {
+        float inv=inversesqrt(reduce(total,false)/float(n)+uintBitsToFloat(p.u[7]));
+        for(uint i=lane;i<n;i+=128)
+            vectorData[i]*=inv*(isKey?p.c.x[i]:p.b.x[i]);
+    }
+    barrier();
+    uint slot=((position+token)%p.u[4])*kv*n+(group-heads)*n;
+    for(uint i=lane;i<n;i+=128) {
+        float v=vectorData[i];
+        if(i<2*halfRot) {
+            uint k=i%halfRot;
+            float angle=float(position+token)*p.d.x[k];
+            float other=i<halfRot?-vectorData[i+halfRot]:vectorData[i-halfRot];
+            v=(v*cos(angle)+other*sin(angle))*uintBitsToFloat(p.u[6]);
+        }
+        if(isKey) {
+            p.e.x[slot+i]=v;
+            p.f.x[slot+i]=p.a.x[base+kv*n+i];
+        } else p.a.x[base+i]=v;
+    }
+}
+
+// Streaming softmax over blocks of 256 keys bounds shared memory independently
+// of context length. A wave cooperates on each dot product. Only current and
+// earlier positions are live, even though a whole chunk of KV has been stored.
+void attend() {
+    uint n=p.u[0],heads=p.u[1],kv=p.u[2],step=n*(1+p.u[8]);
+    uint q=token*(heads*step+2*kv*n)+group*step;
+    uint channel=(group/(heads/kv))*n;
+    uint end=position+token+1;
+    uint start=p.u[5]==0 ? 0 : end-min(end,p.u[5]);
+    float peak=lowest,denom=0;
+    vec2 sums=vec2(0);
+    for(uint base=start;base<end;base+=256) {
+        uint length=min(256u,end-base);
+        for(uint j=gl_SubgroupID;j<length;j+=gl_NumSubgroups) {
+            uint k=((base+j)%p.u[4])*kv*n+channel;
+            float dotQK=0;
+            for(uint i=gl_SubgroupInvocationID*4;i<n;i+=4*gl_SubgroupSize)
+                dotQK+=dot(read4(p.a,q+i),read4(p.e,k+i));
+            float score=subgroupAdd(dotQK)*inversesqrt(float(n));
+            if(subgroupElect()) scores[j]=score;
+        }
+        barrier();
+        float high=peak;
+        for(uint i=lane;i<length;i+=128) high=max(high,scores[i]);
+        high=reduce(high,true);
+        float old=exp(peak-high);
+        peak=high;
+        sums*=old;
+        float sum=0;
+        for(uint i=lane;i<length;i+=128) {
+            float v=exp(scores[i]-peak);
+            scores[i]=v;
+            sum+=v;
+        }
+        denom=denom*old+reduce(sum,false);
+        for(uint j=0;j<length;++j) {
+            uint v=((base+j)%p.u[4])*kv*n+channel;
+            if(lane<n) sums.x+=scores[j]*p.f.x[v+lane];
+            if(lane+128<n) sums.y+=scores[j]*p.f.x[v+lane+128];
+        }
+        barrier();
+    }
+    for(uint i=lane;i<n;i+=128) {
+        float v=sums[i/128]/denom;
+        if(p.u[8]!=0) v*=sigmoid(p.a.x[q+n+i]);
+        p.b.x[(token*heads+group)*n+i]=v;
+    }
+}
+
+void swiglu() {
+    uint i=group*128+lane,n=p.u[0];
+    if (i>=n) return;
+    uint base=token*2*n+i;
+    p.b.x[token*n+i]=silu(p.a.x[base])*p.a.x[base+n];
+}
+
+// Index's recurrent layers use a causal depthwise convolution.
+void convolve() {
+    uint i=group*128+lane,n=p.u[0],taps=p.u[1];
+    if(i>=n) return;
+    for(uint t=0;t<countTokens;++t) {
+        uint at=position+t;
+        p.c.x[(at%taps)*n+i]=p.a.x[t*n+i];
+        float v=0;
+        for(uint k=0;k<min(at+1,taps);++k)
+            v+=p.c.x[((at-k)%taps)*n+i]*p.b.x[i*taps+taps-1-k];
+        p.d.x[t*n+i]=silu(v);
+    }
+}
+
+void delta() {
+    uint n=p.u[0], heads=p.u[1],width=n*heads;
+    uint memory=group*n*n;
+    for(uint t=0;t<countTokens;++t) {
+        uint slot=t*heads+group;
+        uint at=3*t*width+group*n;
+        float q=lane<n?p.a.x[at+lane]:0;
+        float k=lane<n?p.a.x[at+lane+width]:0;
+        float qInv=inversesqrt((reduce(q*q,false)+1e-6)*float(n));
+        float kInv=inversesqrt(reduce(k*k,false)+1e-6);
+        vectorData[lane]=q*qInv;
+        vectorData[128+lane]=k*kInv;
+        barrier();
+        float outValue=0;
+        if(lane<n) {
+            float x=p.b.x[slot]+p.d.x[group];
+            float decay=exp((max(x,0.0)+log(1+exp(-abs(x))))*p.e.x[group]);
+            float expected=0;
+            if(t+position>0)
+                for(uint j=0;j<n;++j)
+                    expected+=p.f.x[memory+j*n+lane]*vectorData[128+j];
+            float diff=(p.a.x[at+2*width+lane]-decay*expected)*sigmoid(p.c.x[slot]);
+            for(uint j=0;j<n;++j) {
+                uint idx=memory+j*n+lane;
+                float v=t+position==0?0:p.f.x[idx];
+                v=v*decay+vectorData[128+j]*diff;
+                p.f.x[idx]=v;
+                outValue+=vectorData[j]*v;
+            }
+        }
+        float inv=inversesqrt(reduce(outValue*outValue,false)/float(n)+uintBitsToFloat(p.u[2]));
+        if(lane<n)
+            p.i.x[slot*n+lane]=inv*outValue*p.g.x[lane]*silu(p.h.x[slot*n+lane]);
+    }
+}
+
+void main() {
+    if(op==0) embedding();
+    if(op==1) project();
+    if(op==2) norm();
+    if(op==3) rope();
+    if(op==4) attend();
+    if(op==5) swiglu();
+    if(op==6) convolve();
+    if(op==7) delta();
+}

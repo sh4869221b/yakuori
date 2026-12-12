@@ -12,7 +12,7 @@ import (
 
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/inference"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 )
 
 func TestDoctorStorage(t *testing.T) {
@@ -172,7 +172,7 @@ func TestDoctorModelCheck(t *testing.T) {
 			t.Fatalf("out=%q err=%v closed=%t", out, err, engine.closed)
 		}
 	}
-	for _, failure := range []error{fmt.Errorf("%w: CUDA backend not built in", goinfer.ErrUnsupportedBackend), fmt.Errorf("%w: active=false cap=0 decline=cuda: libcuda.so.1 unavailable", goinfer.ErrCUDAResidency), errors.New("load model tokenizer: private-text")} {
+	for _, failure := range []error{fmt.Errorf("%w: CUDA backend not built in", native.ErrUnsupportedBackend), fmt.Errorf("%w: active=false cap=0 decline=cuda: libcuda.so.1 unavailable", native.ErrCUDAResidency), errors.New("load model tokenizer: private-text")} {
 		out, err := checkModel(context.Background(), "cuda", func(context.Context, string) (string, inference.Engine, error) { return "", nil, failure })
 		if err == nil || out != "" || strings.Contains(err.Error(), "private-text") || !strings.Contains(err.Error(), "requested_backend=cuda") {
 			t.Fatalf("out=%q err=%v", out, err)

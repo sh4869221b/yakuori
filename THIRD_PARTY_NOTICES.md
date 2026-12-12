@@ -9,9 +9,8 @@ for future research binaries, vendor trees or model-bearing images.
 
 ## Scope and retained notices
 
-The selected Go modules for the goinfer v0.25.0 update are recorded in
-`licenses/go-module-sums.json`, including replacement module paths and
-versions. Root license texts are retained under `licenses/upstream/` and
+The Go modules selected for native inference and storage are recorded in
+`licenses/go-module-sums.json`. Root license texts are retained under `licenses/upstream/` and
 `licenses/research-modernc/verbatim-files/` or linked in the table below.
 The license index at `licenses/upstream-index.json` records the retained root
 texts and their sources. File-level findings in the 2026-10-16 inventory,
@@ -25,15 +24,9 @@ listed below.
 |---|---|---|---|
 | Go runtime / standard library | 1.27.3 | BSD-3-Clause, retained | Built executables |
 | golang.org/x/sys | v0.49.0 | BSD-3-Clause, retained | Linux publisher in CLI |
-| github.com/townsendmerino/goinfer → sh4869221b/goinfer | bb3ca6430d39cc4850d85cb2981d1f069115ea9d | MIT, [retained](licenses/upstream/goinfer-plamo3-994cbf5/LICENSE) | CPU inference engine and research tools. Source-only PLaMo reference fixtures carry separate terms. |
-| github.com/townsendmerino/goinfer/backend/cuda → sh4869221b/goinfer/backend/cuda | bb3ca6430d39cc4850d85cb2981d1f069115ea9d | MIT, [retained](licenses/upstream/goinfer-cuda-plamo3-994cbf5/LICENSE) | CUDA inference backend (`cuda && linux && amd64`) |
-| github.com/townsendmerino/goinfer/backend/webgpu → sh4869221b/goinfer/backend/webgpu | bb3ca6430d39cc4850d85cb2981d1f069115ea9d | MIT, [retained](licenses/upstream/goinfer-plamo3-994cbf5/LICENSE) | AMD WebGPU/Vulkan inference (`gpu && cgo && linux && amd64`) |
-| github.com/oliverbestmann/webgpu | v1.38.0 | Apache-2.0, [upstream text](https://github.com/oliverbestmann/webgpu/blob/v1.38.0/LICENSE) | Go cgo bindings for the AMD build |
-| github.com/oliverbestmann/webgpu/libs-linux | v0.0.0-20261112101129-823eab7d2391 | Bundles wgpu-native ([binding build source](https://github.com/oliverbestmann/webgpu/blob/v1.38.0/update-wgpu.sh)) | Linux static library selected by the Go bindings |
-| wgpu-native | v29.0.1.1 | MIT OR Apache-2.0, [upstream package declarations](https://github.com/gfx-rs/wgpu-native/blob/v29.0.1.1/Cargo.toml) | Native WebGPU library in the AMD build |
-| github.com/townsendmerino/aikit | v1.78.0 | MIT, [retained text](licenses/upstream/aikit-v1.76.0/LICENSE) | Inference transitive dependency |
+| github.com/townsendmerino/aikit/v2 | v2.2.1 | MIT, [retained text](licenses/upstream/aikit-v1.76.0/LICENSE) | GGUF, Safetensors, mmap and CPU arithmetic |
 | [github.com/eitamring/gocudrv](https://github.com/eitamring/gocudrv/blob/v0.3.2/LICENSE) | v0.3.2 | MIT, [retained](licenses/upstream/gocudrv-v0.3.2/LICENSE) | CUDA driver API binding |
-| [github.com/ebitengine/purego](https://github.com/ebitengine/purego/blob/v0.11.2/LICENSE) | v0.11.2 | Apache-2.0, [retained](licenses/upstream/purego-v0.11.2/LICENSE) | CUDA driver loading |
+| [github.com/ebitengine/purego](https://github.com/ebitengine/purego/blob/v0.11.2/LICENSE) | v0.11.2 | Apache-2.0, [retained](licenses/upstream/purego-v0.11.2/LICENSE) | Vulkan and CUDA driver loading |
 | golang.org/x/text | v0.43.0 | BSD-3-Clause, retained | Context Pack language tags and inference |
 | modernc.org/sqlite | v1.61.1 | BSD-3-Clause wrapper plus scoped engine/third-party notices, retained | Translation-memory persistence and SQLite probes |
 | modernc.org/libc | v1.80.0 | BSD-3-Clause root plus scoped third-party notices, retained | SQLite dependency |
@@ -45,21 +38,11 @@ listed below.
 | github.com/ncruces/go-strftime | v1.1.0 | MIT, retained | SQLite test dependency |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause, retained | SQLite dependency |
 
-At the 2026-10-16 update, `go list -m all` and linux/amd64 and linux/arm64 CLI package
-selections were inspected again, including linux/amd64 with `-tags cuda`.
-The CLI selected goinfer/aikit/x/text and SQLite in addition to x/sys;
-the CUDA build also selected its driver dependencies. The module graph included
-`aikit/gpu/visioncuda v0.1.0`, but no package from that module is imported by these
-builds, and it was not among the 17 go.mod-selected modules inventoried there.
-The goinfer and aikit GitHub trees include separate nested modules. Running CUDA
-inference or evaluation requires a working
-NVIDIA driver; gocudrv dynamically loads the host's `libcuda.so.1` at runtime
-([upstream requirement](https://github.com/eitamring/gocudrv/blob/v0.3.2/README.md)).
-The driver is supplied by the runtime host and is not distributed by this
-repository. The optional AMD build uses the host Vulkan loader and AMD
-Vulkan driver. Its static wgpu-native library has a separate Rust dependency
-closure; the rows above document only the direct components and their
-upstream notices.
+The optional AMD build calls the host Vulkan loader (`libvulkan.so.1`) through
+purego. The CUDA build uses gocudrv and the host NVIDIA driver (`libcuda.so.1`).
+Neither driver is distributed here. The embedded SPIR-V and PTX compute kernels
+are built from Yakuori's own shader and CUDA sources under
+`internal/inference/native/`. The normal build needs neither shader compiler.
 
 ### File-level findings and distribution limits
 
@@ -123,7 +106,7 @@ and a future oracle binary remain separate gates.
 
 ## Copied Index chat template
 
-`internal/inference/goinfer/index_template.go` contains the 7,755-character
+`internal/inference/native/index_template.go` contains the 7,755-character
 `chat_template` copied verbatim from `tokenizer_config.json` in the official
 [Index-Translate-2B base model](https://huggingface.co/IndexTeam/Index-Translate-2B).
 The official [GGUF conversion](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF)
@@ -138,7 +121,7 @@ Apache-2.0 LICENSE is retained at
 
 Built with PLaMo.
 
-`internal/inference/goinfer/testdata/plamo3-chat-template.jinja` is copied verbatim
+`internal/inference/native/testdata/plamo3-chat-template.jinja` is copied verbatim
 from Preferred Networks, Inc.'s `pfnet/plamo-3-translate-0.8b` at revision
 `cc8e88169807d5a272e8ff06db12eb0129b67f81`. Its SHA-256 is
 `cd49e7e0dfa8ec847c163db88dfca89b280dddbb73ddc60ba38c62a420eaced2`.
@@ -150,15 +133,10 @@ in `licenses/upstream-index.json`. These materials are not relicensed as MIT.
 The test template fixture is not embedded in the CLI binary. No released weights
 or PFN Python model implementation are tracked here.
 
-The fork's three selected modules carry the MIT text retained in
-`licenses/upstream/goinfer-plamo3-994cbf5/LICENSE`. The source-only PLaMo
-fixtures and reference outputs carry separate terms. The fork records these
-terms and those of its other third-party materials.
-[NOTICE](https://github.com/sh4869221b/goinfer/blob/bb3ca6430d39cc4850d85cb2981d1f069115ea9d/NOTICE)
-and [THIRD_PARTY_LICENSES.md](https://github.com/sh4869221b/goinfer/blob/bb3ca6430d39cc4850d85cb2981d1f069115ea9d/THIRD_PARTY_LICENSES.md).
-
-The nested CUDA module incorporates code formerly in aikit/gpu. The historical
-copied-code and provenance findings above remain open.
+The [December English agreement](licenses/plamo-community/LICENSE-2026-12)
+accompanies the current PFN checkpoints. The runtime recognizes both reviewed
+license texts for directory imports. Refer to the agreement distributed with
+the chosen model for its conditions. No model is fetched during a normal build.
 
 ## Models and images
 

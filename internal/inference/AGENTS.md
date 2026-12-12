@@ -12,7 +12,7 @@ backend非依存のEngine・不変request・固定生成policyを定義する独
 | request snapshot | `request.go` | rendered text・spans・token IDs |
 | policy回帰 | `policy_test.go` | 固定生成条件 |
 | snapshot回帰 | `request_test.go` | 入出力sliceの分離 |
-| backend実装 | `goinfer/` | 子ガイドの実装契約を参照 |
+| backend実装 | `native/` | 子ガイドの実装契約を参照 |
 
 ## CONVENTIONS
 - `GenerationPolicy` は非公開fieldを持ち、constructor経由で作る。

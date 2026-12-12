@@ -16,7 +16,7 @@ import (
 	"syscall"
 
 	"github.com/sh4869221b/yakuori/internal/config"
-	"github.com/sh4869221b/yakuori/internal/inference/goinfer"
+	"github.com/sh4869221b/yakuori/internal/inference/native"
 	"github.com/sh4869221b/yakuori/internal/models"
 )
 
@@ -38,7 +38,7 @@ Without --check-model, inspect storage without creating files or loading models.
 --check-model loads the selected model, reports Engine.Info, and closes it without generation.
 The private cache/model-snapshots directory must already exist.
 CPU is the default. CUDA requires -tags cuda on linux/amd64 and an NVIDIA driver (libcuda.so.1).
-WebGPU requires a Linux/amd64 build with CGO_ENABLED=1 and -tags gpu, and an AMD discrete GPU visible through Vulkan.
+The webgpu selector uses Vulkan directly. It requires -tags gpu on linux/amd64 and one visible AMD discrete GPU with host-visible VRAM.
 `
 
 type storageCommand struct {
@@ -298,7 +298,7 @@ func modelDiagnostic(err error) string {
 // modelReason names a known storage or loader failure, and returns "" when the
 // reason is unknown so the caller can add its own fallback.
 func modelReason(err error) string {
-	for _, reason := range []error{models.ErrBusy, models.ErrCollision, goinfer.ErrUnknownTemplate, goinfer.ErrDeclinedTokenizer, goinfer.ErrUnknownStop, goinfer.ErrUnknownContext, goinfer.ErrUnsupportedQuant, goinfer.ErrWebGPUResidency} {
+	for _, reason := range []error{models.ErrBusy, models.ErrCollision, native.ErrUnknownTemplate, native.ErrDeclinedTokenizer, native.ErrUnknownStop, native.ErrUnknownContext, native.ErrUnsupportedQuant, native.ErrWebGPUResidency} {
 		if errors.Is(err, reason) {
 			return reason.Error()
 		}
@@ -309,7 +309,7 @@ func modelReason(err error) string {
 	if errors.Is(err, os.ErrPermission) {
 		return "storage access denied"
 	}
-	if errors.Is(err, goinfer.ErrUnsupportedBackend) || errors.Is(err, goinfer.ErrCUDAResidency) {
+	if errors.Is(err, native.ErrUnsupportedBackend) || errors.Is(err, native.ErrCUDAResidency) {
 		return err.Error()
 	}
 	if strings.Contains(err.Error(), "identity mismatch") || strings.Contains(err.Error(), "model SHA-256 mismatch") {

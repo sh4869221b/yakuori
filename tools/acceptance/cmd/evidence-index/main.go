@@ -173,7 +173,7 @@ func run(path, root string, output io.Writer) error {
 		return err
 	}
 	if record.GPUBackendPin != "" && record.GPUBackendPin != pins["gpu_backend"] {
-		return fmt.Errorf("gpu_backend_pin %q does not match target WebGPU pin %q", record.GPUBackendPin, pins["gpu_backend"])
+		return fmt.Errorf("gpu_backend_pin %q does not match target GPU pin %q", record.GPUBackendPin, pins["gpu_backend"])
 	}
 	pins["gpu_model_sha256"] = record.GPUModelSHA256
 	pins["gpu_device"] = record.GPUDevice
@@ -204,11 +204,10 @@ func targetPins(root string, record index) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	modulePin := replacement.FindSubmatch(module)
-	if modulePin == nil {
-		return nil, errors.New("target go.mod must pin the goinfer replacement")
+	amd, err := targetInferencePins(module, read, pins)
+	if err != nil {
+		return nil, err
 	}
-	pins["goinfer"] = string(modulePin[1]) + "@" + string(modulePin[2])
 	docker, err := read("ci/cpu-spike.Dockerfile")
 	if err != nil {
 		return nil, err
@@ -226,17 +225,7 @@ func targetPins(root string, record index) (map[string]string, error) {
 
 	dir := "docs/evidence/acceptance/"
 	criteriaFile := "criteria.json"
-	pins["gpu_backend"] = ""
-	if backend := webGPUReplacement.FindStringSubmatch(string(module)); backend != nil {
-		source, err := read("internal/inference/goinfer/webgpu.go")
-		if err != nil {
-			return nil, err
-		}
-		pin, err := effectiveWebGPUPin(backend[1], backend[2], source)
-		if err != nil {
-			return nil, err
-		}
-		pins["gpu_backend"] = pin
+	if amd {
 		criteriaFile = "criteria-amd.json"
 	}
 	var manifest acceptance.Manifest
@@ -285,6 +274,71 @@ func targetPins(root string, record index) (map[string]string, error) {
 		pins["fixture/"+id] = hash
 	}
 	return pins, nil
+}
+
+func targetInferencePins(module []byte, read func(string) ([]byte, error), pins map[string]string) (amd bool, err error) {
+	const nativePath = "internal/inference/native/"
+	engine, nativeErr := read(nativePath + "engine.go")
+	if nativeErr == nil {
+		if strings.Contains(string(module), "github.com/townsendmerino/goinfer") ||
+			strings.Contains(string(module), "github.com/sh4869221b/goinfer") {
+			return false, errors.New("target native engine still has goinfer module declarations")
+		}
+		pins["inference_runtime"], err = nativeSourcePin(engine, "backendPin", "native")
+		if err != nil {
+			return false, err
+		}
+		vulkan, err := read(nativePath + "webgpu.go")
+		if err != nil {
+			return false, err
+		}
+		pins["gpu_backend"], err = nativeSourcePin(vulkan, "webGPUBackendPin", "vulkan")
+		if err != nil {
+			return false, err
+		}
+		pins["aikit"], err = nativeModulePin(module, "github.com/townsendmerino/aikit/v2")
+		if err != nil {
+			return false, err
+		}
+		pins["gpu_driver_module"], err = nativeModulePin(module, "github.com/ebitengine/purego")
+		return err == nil, err
+	}
+	modulePin := replacement.FindSubmatch(module)
+	if modulePin == nil {
+		return false, fmt.Errorf("target must pin the native engine or historical goinfer: %w", nativeErr)
+	}
+	pins["goinfer"] = string(modulePin[1]) + "@" + string(modulePin[2])
+	backend := webGPUReplacement.FindStringSubmatch(string(module))
+	if backend == nil {
+		pins["gpu_backend"] = ""
+		return false, nil
+	}
+	source, err := read("internal/inference/goinfer/webgpu.go")
+	if err != nil {
+		return false, err
+	}
+	pins["gpu_backend"], err = effectiveWebGPUPin(backend[1], backend[2], source)
+	return err == nil, err
+}
+
+func nativeSourcePin(source []byte, name, backend string) (string, error) {
+	pattern := regexp.MustCompile(`(?m)^const ` + name + ` = "(yakuori/` + backend + `-v[1-9][0-9]*)"$`)
+	pin := pattern.FindSubmatch(source)
+	if pin == nil {
+		return "", fmt.Errorf("target native source has no %s pin", name)
+	}
+	return string(pin[1]), nil
+}
+
+func nativeModulePin(module []byte, path string) (string, error) {
+	name := regexp.QuoteMeta(path)
+	require := regexp.MustCompile(`(?m)^(?:require[ \t]+|[ \t]+)` + name + `[ \t]+(v[0-9][^ \t\r\n]*)[ \t]*$`)
+	replace := regexp.MustCompile(`(?m)^(?:replace[ \t]+|[ \t]+)` + name + `(?:[ \t]+v[^ \t\r\n]+)?[ \t]+=>`)
+	version := require.FindSubmatch(module)
+	if version == nil || replace.Match(module) {
+		return "", fmt.Errorf("target go.mod must directly pin %s without a replacement", path)
+	}
+	return path + "@" + string(version[1]), nil
 }
 
 func effectiveWebGPUPin(path, version string, source []byte) (string, error) {
@@ -420,20 +474,22 @@ func checkSource(root string, s source, required requirement, record index, pins
 		return errors.New("gpu_limits differ from the adopted ceilings")
 	}
 	for _, pin := range slices.Sorted(maps.Keys(pins)) {
+		runtimePin := pin == "goinfer" || pin == "inference_runtime" || pin == "aikit"
+		gpuRuntimePin := runtimePin || pin == "gpu_driver_module" || pin == "gpu_backend"
 		relevant := false
 		switch required.kind {
 		case "cpu":
-			relevant = pin == "goinfer" || pin == "cpu_model_sha256" ||
+			relevant = runtimePin || pin == "cpu_model_sha256" ||
 				(required.id == "R7.w3-cpu" && pin == "w3_cpu_fixture_sha256")
 		case "gpu-offline":
-			relevant = pin == "goinfer" || pin == "gpu_device" || pin == "gpu_backend" || pin == "gpu_model_sha256"
+			relevant = gpuRuntimePin || pin == "gpu_device" || pin == "gpu_model_sha256"
 		case "gpu-approval":
 			relevant = pin == "gpu_device" || pin == "manifest" || (pin == "criteria" && pins["gpu_backend"] != "")
 		case "fixtures":
 			relevant = pin == "manifest" || pin == "criteria" || strings.HasPrefix(pin, "fixture/")
 		case "gpu":
-			relevant = pin == "goinfer" || pin == "manifest" || pin == "criteria" || strings.HasPrefix(pin, "fixture/") ||
-				pin == "gpu_device" || pin == "gpu_backend" || pin == "gpu_model_sha256"
+			relevant = gpuRuntimePin || pin == "manifest" || pin == "criteria" || strings.HasPrefix(pin, "fixture/") ||
+				pin == "gpu_device" || pin == "gpu_model_sha256"
 		}
 		expected := pins[pin]
 		if relevant && (expected == "" || s.Pins[pin] != expected) {

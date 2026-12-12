@@ -22,7 +22,7 @@ import (
 )
 
 // The fixture constants are the repository pin that ci/cpu-spike.Dockerfile and
-// internal/inference/goinfer/cpu_smoke_test.go also use; the owned copy is local.
+// internal/inference/native/cpu_smoke_test.go also use; the owned copy is local.
 const (
 	offlineSmokeSHA256    = "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"
 	offlineSmokeSizeBytes = 491400064

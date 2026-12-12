@@ -27,8 +27,8 @@ Use the Go toolchain's `bin` directory first in `PATH`.
 ## Reproduce
 
 The commands below verify the standard `CGO_ENABLED=0` build. The separate
-Linux/amd64 AMD build uses `CGO_ENABLED=1 -tags gpu` and loads WebGPU through
-Vulkan. See the [AMD build and runtime requirements](../README.md#amd-gpuでの実行).
+Linux/amd64 AMD build uses `CGO_ENABLED=0 -tags gpu`. The existing `webgpu`
+selector now runs native Vulkan compute through the host driver. See the [AMD build and runtime requirements](../README.md#amd-gpuでの実行).
 
 ```sh
 export PATH=/path/to/go/bin:$PATH
@@ -128,14 +128,14 @@ observer strict, with no MPS option:
 
 ```sh
 CGO_ENABLED=0 GOTOOLCHAIN=local \
-go test -c -tags cuda,offlinesmoke -o "$E/goinfer-offline-cuda.test" \
-  ./internal/inference/goinfer
+go test -c -tags cuda,offlinesmoke -o "$E/native-offline-cuda.test" \
+  ./internal/inference/native
 
 YAKUORI_OFFLINE_MODEL="$MODEL" \
 YAKUORI_OFFLINE_BACKEND=cuda \
 YAKUORI_OFFLINE_CUDA_DRIVER=absent \
 python3 ci/offline.py --evidence "$E/task-7-driverfree-cuda" --expect-exit 0 \
-  -- "$E/goinfer-offline-cuda.test" \
+  -- "$E/native-offline-cuda.test" \
   -test.run '^TestOfflineCUDAMatrix$/^real_load$' -test.v -test.timeout 15m
 ```
 
@@ -193,9 +193,9 @@ the GPU matrix passed; report the run's actual traces and status separately.
   reports the effective Engine values. The private snapshot directory must
   already exist; this command does not create it. Explicit CUDA failure is
   reported without CPU fallback. CUDA requires a Linux/amd64 `-tags cuda` build
-  and an NVIDIA runtime driver providing `libcuda.so.1`. WebGPU requires the
-  AMD-only build above, one visible AMD discrete Vulkan adapter and successful
-  model residency.
+  and an NVIDIA runtime driver providing `libcuda.so.1`. The `webgpu` selector requires the
+  AMD build above, one visible AMD discrete adapter, mapped device-local
+  memory and successful model residency.
 - `translate --source-language LANG --target-language LANG --game GAME
   --artifact ARTIFACT [--backend cpu|cuda|webgpu] SOURCE` translates a regular UTF-8
   file to stdout. `localize --format text --source-language LANG
