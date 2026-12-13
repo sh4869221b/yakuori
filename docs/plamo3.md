@@ -3,7 +3,7 @@
 Built with PLaMo.
 
 Yakuori runs PLaMo 3 Translate locally with a native Go decoder. The CPU,
-AMD Vulkan and CUDA builds share the tokenizer, PFML prompt, model loader and
+AMD Vulkan, ROCm and CUDA builds share the tokenizer, PFML prompt, model loader and
 greedy policy. The local engine has no Python service or external inference
 executable. The OpenAI backend stays separate.
 
@@ -14,7 +14,7 @@ Start with 0.8B for new translations. All four sizes in the
 use the same interface. These are the single-file GGUF choices exercised on
 Linux/amd64 with a Ryzen 7 9700X and a Radeon RX 9070 XT.
 
-| Translate size | Tested GGUF | File size | RX 9070 XT warm generation |
+| Translate size | Tested GGUF | File size | RX 9070 XT Vulkan warm generation |
 |---|---|---:|---:|
 | [0.8B](https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF) | Q4_K_M | 0.57 GB | 38.0 ms |
 | [2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) | Q4_K_M | 1.81 GB | 80.8 ms |
@@ -39,6 +39,89 @@ and allow extra memory for KV, temporary tensors and other applications.
 The 19.53 GB Q4_K_M file alone exceeds this GPU's VRAM. Explicit GPU
 selection fails if resident allocation is unavailable. There is no CPU fallback.
 For higher precision on this card, choose a smaller model.
+
+### Vulkan and ROCm
+
+The optimized ROCm engine cut warm generation time by 48–49% on a Radeon
+RX 9070 XT (Ryzen 7 9700X, Linux/amd64, Go 1.27.5, HIP 7.17). The Vulkan
+driver was RADV GFX1201, which reported a non-conformant test build. All
+three measurements used the same machine, inputs and local model files.
+The original ROCm binary was built before the optimization.
+
+| PLaMo 3 Translate 0.8B | Original ROCm | Vulkan (`webgpu`) | Optimized ROCm (`rocm`) | Time saved vs Vulkan |
+|---|---:|---:|---:|---:|
+| GGUF Q4_K_M | 38.35 ms | 26.24 ms | 19.92 ms | 24.1% |
+| BF16 with int4 projections | 36.80 ms | 23.53 ms | 18.62 ms | 20.9% |
+
+Each time is the median of five 50-iteration averages after warmup.
+The English-to-Japanese meeting example uses 26 prompt and seven output
+tokens, a 4096-token context, FP32 accumulation and KV, and a fresh sequence.
+The benchmark excludes loading, tokenization, TM and publication. Go heap
+allocations per ROCm generation fell from about 42,288 to 109.
+
+Run length matters. Repeating the earlier three sets of ten generations
+gave 51.50 / 34.77 / 23.59 ms for GGUF and 48.97 / 27.95 / 21.24 ms for
+BF16 in the same column order. In separate processes with driver caches
+already populated, opening the GGUF once took 509 ms on Vulkan and 532 ms
+on ROCm. Opening the BF16 bundle took 1.57 s and 1.59 s respectively.
+Those single observations include the private snapshot and driver setup.
+Uncached HIPRTC compilation can add startup time.
+
+#### Input processing and decoding
+
+Each fixed-ID forward pass starts at position zero and reads all logits
+back to the host. Numbers are medians of three 20-iteration averages.
+
+| Model | Input tokens | Original ROCm | Vulkan | Optimized ROCm |
+|---|---:|---:|---:|---:|
+| GGUF Q4_K_M | 1 | 3.39 ms | 2.10 ms | 2.12 ms |
+| | 26 | 16.18 ms | 6.83 ms | 5.14 ms |
+| | 128 | 69.33 ms | 28.75 ms | 16.58 ms |
+| | 512 | — | 139.60 ms | 71.85 ms |
+| BF16 with int4 projections | 1 | 3.39 ms | 2.17 ms | 1.86 ms |
+| | 26 | 14.12 ms | 5.91 ms | 4.67 ms |
+| | 128 | 59.64 ms | 24.24 ms | 14.49 ms |
+| | 512 | — | 121.87 ms | 63.86 ms |
+
+Vulkan had a small lead on the one-token GGUF pass. In continuous
+generation, ROCm selected tokens about 1.6 times as fast on both formats.
+The decode benchmark times 32 greedy steps after the first prediction from
+128 fixed input IDs. Stop IDs are omitted to hold the step count fixed.
+The original benchmark did not include this case or the 512-token input.
+
+| Model | Vulkan | Optimized ROCm |
+|---|---:|---:|
+| GGUF Q4_K_M | 327.4 tokens/s | 523.6 tokens/s |
+| BF16 with int4 projections | 346.1 tokens/s | 550.8 tokens/s |
+
+ROCm records HIP graphs for batches of up to 128 tokens. It reuses commands
+while supplying the current token IDs and position on each submission.
+Greedy generation transfers per-workgroup winners instead of all logits.
+The `yakuori/rocm-v2` pin and new prefill chunk distinguish the updated
+translation profile from the previous ROCm profile.
+
+For each model format, both backends returned the same text on the English
+and Japanese meeting examples. After 131 fixed input IDs, the maximum absolute
+difference across 107,520 logits was below 0.000053 for both formats. These
+observations do not establish equivalence on arbitrary inputs or translation
+quality. The measurements above apply only to the two 0.8B formats.
+
+#### Reproduce the comparison
+
+Set `YAKUORI_PLAMO_MODEL` to a local Q4_K_M GGUF file or BF16 checkpoint
+directory. Run each backend separately on an otherwise idle GPU.
+
+```sh
+export CGO_ENABLED=0 GOTOOLCHAIN=local
+for backend in webgpu rocm; do
+  YAKUORI_PLAMO_BACKEND="$backend" go test -tags gpu,rocm ./internal/inference/native \
+    -run '^$' -bench '^BenchmarkPlamoTranslate$' -benchtime=50x -count=5 -benchmem
+done
+go test -p 1 -tags gpu,rocm ./internal/inference/native/vulkan ./internal/inference/native/rocm \
+  -run '^$' -bench '^BenchmarkResidentForward$' -benchtime=20x -count=3 -benchmem
+go test -tags gpu,rocm ./internal/inference/native/rocm \
+  -run '^Test(ResidentForward|ResidentForwardSplit|VulkanLogits)$' -count=1 -v
+```
 
 ## Get and select the model
 
@@ -167,6 +250,7 @@ The test creates an isolated registry and imports a private copy. Set
 export YAKUORI_PLAMO_MODEL=/absolute/path/to/plamo-3-translate-2b-Q4_K_M.gguf
 export CGO_ENABLED=0 GOTOOLCHAIN=local
 go test -count=1 -tags cpusmoke,gpu ./internal/cli -run '^TestPlamoVulkanCLI$' -v
+go test -count=1 -tags cpusmoke,rocm ./internal/cli -run '^TestPlamoROCmCLI$' -v
 YAKUORI_PLAMO_BACKEND=webgpu go test -count=1 -tags gpu ./internal/inference/native \
   -run '^TestPlamoTranslate$' -bench '^BenchmarkPlamoTranslate$' -benchtime=10x -v
 ```

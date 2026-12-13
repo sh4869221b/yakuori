@@ -19,6 +19,17 @@ func contextBuildArgs(input, dir string) []string {
 		"--game", "sample-game", "--artifact", "dialogue", "--output-dir", dir, input}
 }
 
+func TestContextBuildROCmArguments(t *testing.T) {
+	args := contextBuildArgs(contextBuildInput, t.TempDir())[2:]
+	if _, _, err := parseContextBuild(append([]string{"--backend", "rocm"}, args...)); err == nil {
+		t.Fatal("ROCm backend accepted without --infer")
+	}
+	command, _, err := parseContextBuild(append([]string{"--infer", "--backend", "rocm"}, args...))
+	if err != nil || !command.infer || command.backend != "rocm" {
+		t.Fatalf("context build args = %+v error=%v", command, err)
+	}
+}
+
 func TestContextBuildWritesSeparateValidatedCandidates(t *testing.T) {
 	dir := t.TempDir()
 	existing := filepath.Join(dir, "context-candidate-reviewed.json")

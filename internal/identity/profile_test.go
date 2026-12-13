@@ -147,6 +147,7 @@ func TestProfileIdentityInactiveConditions(t *testing.T) {
 			i.Generation.Prefill.Chunk = 7
 		}},
 		"CUDA ignores WebGPU pin": {func(i *identity.ProfileInput) {}, func(i *identity.ProfileInput) { i.WebGPUBackendPin = "unused" }},
+		"CUDA ignores ROCm pin":   {func(i *identity.ProfileInput) {}, func(i *identity.ProfileInput) { i.ROCmBackendPin = "unused" }},
 		"CUDA ignores CPU":        {func(i *identity.ProfileInput) {}, func(i *identity.ProfileInput) { i.Generation.Prefill.CPUFastAttention = true }},
 		"exact disables fast": {func(i *identity.ProfileInput) { i.Generation.Prefill.Exact = true }, func(i *identity.ProfileInput) {
 			i.Generation.Prefill.Fast = "attn"

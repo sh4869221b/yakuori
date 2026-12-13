@@ -1,11 +1,13 @@
-//go:build (gpu || cuda) && linux && amd64
+//go:build (gpu || cuda || rocm) && linux && amd64
 
 // Package gputest checks resident forward implementations against the CPU runtime.
 package gputest
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
 	"testing"
 
 	"github.com/sh4869221b/yakuori/internal/inference/native/model"
@@ -33,7 +35,7 @@ func Compare(t *testing.T, newDevice func(*model.Weights, int) (Device, error)) 
 				}
 			})
 			cpu := model.NewCPU(w)
-			ids := make([]int, model.CPUChunk+5)
+			ids := make([]int, 2*model.CPUChunk+5)
 			for i := range ids {
 				ids[i] = (i*7 + 3) % w.Config.Vocab
 			}
@@ -63,7 +65,7 @@ func Compare(t *testing.T, newDevice func(*model.Weights, int) (Device, error)) 
 func tinyModel(family string) *model.Weights {
 	const hidden, heads, kvHeads, dim, ffn, vocab = 8, 2, 1, 4, 12, 16
 	c := model.Config{
-		ModelType: family, MaxPositions: 80, Hidden: hidden, Heads: heads, KVHeads: kvHeads,
+		ModelType: family, MaxPositions: 160, Hidden: hidden, Heads: heads, KVHeads: kvHeads,
 		HeadDim: dim, RotaryDim: dim, Intermediate: ffn, Vocab: vocab, Epsilon: 1e-6, Tied: true,
 	}
 	random := rand.New(rand.NewPCG(1, 2))
@@ -91,19 +93,84 @@ func tinyModel(family string) *model.Weights {
 		layers = []model.Layer{l, l}
 		layers[0].Window, layers[0].RopeScale = 3, 1.1
 	} else {
-		c.SSMHeads, c.SSMKeyHeads, c.SSMHeadDim, c.ConvKernel = heads, heads, dim, 4
+		// Exercise Index's full recurrent head even with a tiny vocabulary.
+		const stateDim = 128
+		c.SSMHeads, c.SSMKeyHeads, c.SSMHeadDim, c.ConvKernel = heads, heads, stateDim, 4
 		l.Q, l.K, l.V = weight(2*heads*dim, hidden), weight(kvHeads*dim, hidden), weight(kvHeads*dim, hidden)
 		l.Gate, l.Up = weight(ffn, hidden), weight(ffn, hidden)
 		s := l
 		s.Q, s.K, s.V = model.Matrix{}, model.Matrix{}, model.Matrix{}
-		const n = heads * dim
+		const n = heads * stateDim
+		s.O = weight(hidden, n)
 		s.QKV = weight(3*n, hidden)
 		s.Recurrent = &model.SSM{
 			Gate: weight(n, hidden), Alpha: weight(heads, hidden), Beta: weight(heads, hidden),
 			Conv: vector(3*n*c.ConvKernel, 0), A: vector(heads, -.8),
-			DT: vector(heads, 0), Norm: vector(dim, 1),
+			DT: vector(heads, 0), Norm: vector(stateDim, 1),
 		}
 		layers = []model.Layer{s, l}
 	}
 	return &model.Weights{Config: c, Embed: embed, Output: embed, Norm: vector(hidden, 1), Layers: layers}
+}
+
+// BenchmarkResidentForward measures device time including submission and
+// readback, excluding disk I/O and shader compilation. Fixed IDs isolate the
+// one-token and prompt workloads from differences in translation length.
+func BenchmarkResidentForward(b *testing.B, newDevice func(*model.Weights, int) (Device, error)) {
+	path := os.Getenv("YAKUORI_PLAMO_MODEL")
+	if path == "" {
+		b.Skip("set YAKUORI_PLAMO_MODEL to a PLaMo GGUF or safetensors directory")
+	}
+	w, err := model.Load(b.Context(), path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer w.Close()
+	d, err := newDevice(w, 4096)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer d.Close()
+	for _, n := range []int{1, 26, 128, 512} {
+		b.Run(fmt.Sprintf("tokens=%d", n), func(b *testing.B) {
+			ids := make([]int, n)
+			for i := range ids {
+				ids[i] = i + 1
+			}
+			if _, err := d.Forward(b.Context(), ids, 0); err != nil {
+				b.Fatal(err)
+			}
+			for b.Loop() {
+				if _, err := d.Forward(b.Context(), ids, 0); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+	// Time only the continuation. With no stop IDs, both backends run the
+	// same number of generation steps after the first prompt prediction.
+	b.Run("decode", func(b *testing.B) {
+		const steps = 32
+		prompt := make([]int, 128)
+		for i := range prompt {
+			prompt[i] = i + 1
+		}
+		if err := model.Greedy(b.Context(), d, prompt, 2, nil, func(int) {}); err != nil {
+			b.Fatal(err)
+		}
+		for b.Loop() {
+			b.StopTimer()
+			emitted := 0
+			err := model.Greedy(b.Context(), d, prompt, steps+1, nil, func(int) {
+				if emitted == 0 {
+					b.StartTimer()
+				}
+				emitted++
+			})
+			if err != nil || emitted != steps+1 {
+				b.Fatalf("decode: emitted=%d, error=%v", emitted, err)
+			}
+		}
+		b.ReportMetric(float64(b.N*steps)/b.Elapsed().Seconds(), "decode-tok/s")
+	})
 }

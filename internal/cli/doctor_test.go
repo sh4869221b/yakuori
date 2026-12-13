@@ -110,29 +110,46 @@ func TestDoctorRejectsUnregisteredSelection(t *testing.T) {
 func (e *doctorEngine) Info(context.Context) (inference.ModelInfo, error) { return e.info, e.infoErr }
 func (e *doctorEngine) Close() error                                      { e.closed = true; return e.closeErr }
 
-func TestDoctorWebGPU(t *testing.T) {
-	command, err := parseStorage([]string{"doctor", "--check-model", "--backend", "webgpu"})
-	if err != nil || !command.checkModel || command.backend != "webgpu" {
-		t.Fatalf("doctor args = %+v error=%v", command, err)
+func TestDoctorAMD(t *testing.T) {
+	for _, tt := range []struct{ backend, decodePath, driver string }{
+		{"webgpu", "webgpu:vulkan-resident (int4)", "RADV"},
+		{"rocm", "rocm-resident", "HIP"},
+	} {
+		t.Run(tt.backend, func(t *testing.T) {
+			command, err := parseStorage([]string{"doctor", "--check-model", "--backend", tt.backend})
+			if err != nil || !command.checkModel || command.backend != tt.backend {
+				t.Fatalf("doctor args = %+v error=%v", command, err)
+			}
+			engine := &doctorEngine{info: inference.ModelInfo{
+				RequestedBackend: tt.backend, Backend: tt.backend, WebGPUBackendPin: "webgpu-v1", ROCmBackendPin: "rocm-v1",
+				ResidentActive: true, ResidentContextCap: 4096, KVPrecision: "f32",
+				DecodePath: tt.decodePath, GPUName: "Radeon RX 9070 XT", GPUDriver: tt.driver,
+			}}
+			out, err := checkModel(context.Background(), command.backend, func(_ context.Context, backend string) (string, inference.Engine, error) {
+				if backend != tt.backend {
+					t.Fatalf("requested %q", backend)
+				}
+				return "model", engine, nil
+			})
+			if err != nil || !engine.closed {
+				t.Fatalf("closed=%t error=%v", engine.closed, err)
+			}
+			for _, line := range []string{"effective_backend: " + tt.backend, tt.backend + "_backend_pin: " + tt.backend + "-v1", tt.backend + "_resident_active: true", tt.backend + "_resident_context_cap: 4096", "decode_path: " + tt.decodePath, "gpu_name: Radeon RX 9070 XT", "gpu_driver: " + tt.driver} {
+				if !strings.Contains(out, line+"\n") {
+					t.Errorf("missing %q in %q", line, out)
+				}
+			}
+		})
 	}
-	engine := &doctorEngine{info: inference.ModelInfo{
-		RequestedBackend: "webgpu", Backend: "webgpu", WebGPUBackendPin: "webgpu-v1",
-		ResidentActive: true, ResidentContextCap: 4096, KVPrecision: "f32",
-		DecodePath: "webgpu:vulkan-resident (int4)", GPUName: "Radeon RX 9070 XT", GPUDriver: "RADV",
-	}}
-	out, err := checkModel(context.Background(), command.backend, func(_ context.Context, backend string) (string, inference.Engine, error) {
-		if backend != "webgpu" {
-			t.Fatalf("requested %q", backend)
-		}
-		return "model", engine, nil
+}
+
+func TestDoctorROCmResidencyDiagnostic(t *testing.T) {
+	out, err := checkModel(context.Background(), "rocm", func(context.Context, string) (string, inference.Engine, error) {
+		return "", nil, fmt.Errorf("%w: private-text", native.ErrROCmResidency)
 	})
-	if err != nil || !engine.closed {
-		t.Fatalf("closed=%t error=%v", engine.closed, err)
-	}
-	for _, line := range []string{"effective_backend: webgpu", "webgpu_backend_pin: webgpu-v1", "webgpu_resident_active: true", "webgpu_resident_context_cap: 4096", "decode_path: webgpu:vulkan-resident (int4)", "gpu_name: Radeon RX 9070 XT", "gpu_driver: RADV"} {
-		if !strings.Contains(out, line+"\n") {
-			t.Errorf("missing %q in %q", line, out)
-		}
+	want := "check model requested_backend=rocm: " + native.ErrROCmResidency.Error()
+	if err == nil || err.Error() != want || out != "" {
+		t.Fatalf("out=%q err=%v", out, err)
 	}
 }
 

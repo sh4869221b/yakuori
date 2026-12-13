@@ -25,21 +25,11 @@ func Greedy(ctx context.Context, f Forwarder, ids []int, budget int, stops []int
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		logits, err := f.Forward(ctx, ids, pos)
+		best, err := nextToken(ctx, f, ids, pos)
 		if err != nil {
 			return err
 		}
 		pos += len(ids)
-		best := -1
-		peak := float32(math.Inf(-1))
-		for i, v := range logits {
-			if v > peak {
-				best, peak = i, v
-			}
-		}
-		if best < 0 || math.IsInf(float64(peak), 1) {
-			return errors.New("invalid decoder logits")
-		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -51,4 +41,29 @@ func Greedy(ctx context.Context, f Forwarder, ids []int, budget int, stops []int
 		ids = next[:]
 	}
 	return ctx.Err()
+}
+
+// A resident decoder can select the next token without transferring the
+// entire vocabulary. Selection must keep the first index on ties.
+func nextToken(ctx context.Context, f Forwarder, ids []int, pos int) (int, error) {
+	if g, ok := f.(interface {
+		ForwardToken(context.Context, []int, int) (int, error)
+	}); ok {
+		return g.ForwardToken(ctx, ids, pos)
+	}
+	logits, err := f.Forward(ctx, ids, pos)
+	if err != nil {
+		return 0, err
+	}
+	best := -1
+	peak := float32(math.Inf(-1))
+	for i, v := range logits {
+		if v > peak {
+			best, peak = i, v
+		}
+	}
+	if best < 0 || math.IsInf(float64(peak), 1) {
+		return 0, errors.New("invalid decoder logits")
+	}
+	return best, nil
 }

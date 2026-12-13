@@ -36,6 +36,7 @@ type ModelInfo struct {
 	BackendPin              string
 	CUDABackendPin          string
 	WebGPUBackendPin        string `json:",omitempty"`
+	ROCmBackendPin          string `json:",omitempty"`
 	DecodePath              string `json:",omitempty"`
 	GPUName                 string `json:",omitempty"`
 	GPUDriver               string `json:",omitempty"`

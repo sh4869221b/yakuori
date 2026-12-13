@@ -61,6 +61,10 @@ func loadModel(ctx context.Context, path string, opts loadOptions) (modelBackend
 		if err = m.loadVulkan(ctx, w); err != nil {
 			err = fmt.Errorf("%w: %w", ErrWebGPUResidency, err)
 		}
+	case "rocm":
+		if err = m.loadROCm(ctx, w); err != nil {
+			err = fmt.Errorf("%w: %w", ErrROCmResidency, err)
+		}
 	case "cuda":
 		if err = m.loadCUDA(ctx, w); err != nil {
 			err = fmt.Errorf("%w: %w", ErrCUDAResidency, err)

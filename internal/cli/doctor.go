@@ -118,12 +118,17 @@ func checkModel(ctx context.Context, backend string, open selectedEngineOpener) 
 		id, info.ModelSHA256, info.Tokenizer.ModelSHA256, info.RequestedBackend, info.Backend,
 		info.ModelContextTokens, info.ConfiguredContextTokens, info.ContextTokens, info.ComputeQuant,
 		info.BackendPin)
-	if info.Backend == "webgpu" {
-		output += fmt.Sprintf("webgpu_backend_pin: %s\ntokenizer_backend_pin: %s\nwebgpu_resident_active: %t\nwebgpu_resident_context_cap: %d\nkv_precision: %s\ndecode_path: %s\ngpu_name: %s\ngpu_driver: %s\n",
-			info.WebGPUBackendPin, info.Tokenizer.BackendPin, info.ResidentActive, info.ResidentContextCap, info.KVPrecision, info.DecodePath, info.GPUName, info.GPUDriver)
-	} else {
-		output += fmt.Sprintf("cuda_backend_pin: %s\ntokenizer_backend_pin: %s\ncuda_resident_active: %t\ncuda_resident_context_cap: %d\nkv_precision: %s\n",
-			info.CUDABackendPin, info.Tokenizer.BackendPin, info.ResidentActive, info.ResidentContextCap, info.KVPrecision)
+	label, pin := "cuda", info.CUDABackendPin
+	switch info.Backend {
+	case "webgpu":
+		label, pin = "webgpu", info.WebGPUBackendPin
+	case "rocm":
+		label, pin = "rocm", info.ROCmBackendPin
+	}
+	output += fmt.Sprintf("%s_backend_pin: %s\ntokenizer_backend_pin: %s\n%s_resident_active: %t\n%s_resident_context_cap: %d\nkv_precision: %s\n",
+		label, pin, info.Tokenizer.BackendPin, label, info.ResidentActive, label, info.ResidentContextCap, info.KVPrecision)
+	if info.Backend == "webgpu" || info.Backend == "rocm" {
+		output += fmt.Sprintf("decode_path: %s\ngpu_name: %s\ngpu_driver: %s\n", info.DecodePath, info.GPUName, info.GPUDriver)
 	}
 	return output, nil
 }

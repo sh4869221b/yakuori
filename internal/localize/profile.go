@@ -96,7 +96,7 @@ func EffectiveModelProfile(info inference.ModelInfo, limits config.Limits, segme
 		return identity.ProfileInput{}, ErrInferenceProfile
 	}
 	kv := info.KVPrecision
-	var cudaPin, webgpuPin string
+	var cudaPin, webgpuPin, rocmPin string
 	switch info.Backend {
 	case "openai", "cpu":
 		kv = "not-applicable"
@@ -105,9 +105,13 @@ func EffectiveModelProfile(info inference.ModelInfo, limits config.Limits, segme
 		if kv == "" || kv == "not-applicable" || cudaPin == "" {
 			return identity.ProfileInput{}, ErrInferenceProfile
 		}
-	case "webgpu":
-		webgpuPin = info.WebGPUBackendPin
-		if kv == "" || kv == "not-applicable" || webgpuPin == "" || !info.ResidentActive || info.ResidentContextCap <= 0 || info.ContextTokens > info.ResidentContextCap || info.ResidentDecline != "" {
+	case "webgpu", "rocm":
+		if info.Backend == "webgpu" {
+			webgpuPin = info.WebGPUBackendPin
+		} else {
+			rocmPin = info.ROCmBackendPin
+		}
+		if kv == "" || kv == "not-applicable" || (webgpuPin == "" && rocmPin == "") || !info.ResidentActive || info.ResidentContextCap <= 0 || info.ContextTokens > info.ResidentContextCap || info.ResidentDecline != "" {
 			return identity.ProfileInput{}, ErrInferenceProfile
 		}
 	default:
@@ -123,7 +127,7 @@ func EffectiveModelProfile(info inference.ModelInfo, limits config.Limits, segme
 		sampling = "provider-default"
 	}
 	return identity.ProfileInput{
-		RemoteModel: info.RemoteModel, Version: identity.ProfileVersion, ModelDigest: info.ModelSHA256, Backend: info.Backend, BackendPin: info.BackendPin, CUDABackendPin: cudaPin, WebGPUBackendPin: webgpuPin,
+		RemoteModel: info.RemoteModel, Version: identity.ProfileVersion, ModelDigest: info.ModelSHA256, Backend: info.Backend, BackendPin: info.BackendPin, CUDABackendPin: cudaPin, WebGPUBackendPin: webgpuPin, ROCmBackendPin: rocmPin,
 		ComputeQuant: info.ComputeQuant, KVPrecision: kv, Tokenizer: identity.TokenizerInput{ModelDigest: info.Tokenizer.ModelSHA256, BackendPin: info.Tokenizer.BackendPin},
 		Template:     identity.TemplateInput{Family: info.Template.Family, Source: info.Template.Source, RendererVersion: info.Template.RendererVersion},
 		Prompt:       identityPrompt(info.Prompt, info.DisabledThinkingPrefix),

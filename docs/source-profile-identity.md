@@ -14,9 +14,9 @@ configuration remain separate work.
 The current versions are `SourceVersion=1`, `ProfileVersion=1` and `KeySchema=1`.
 The wire format is `encoding/json.Marshal` of fixed-order structs with explicit
 JSON tags, no maps, and no trailing newline. Remote-only `remote_model` and
-`generation.sampling_mode` are omitted for local models. `webgpu_backend_pin`
-appears only for effective WebGPU, preserving the v1 canonical bytes of earlier
-CPU, CUDA and OpenAI profiles. Numbers are
+`generation.sampling_mode` are omitted for local models. `webgpu_backend_pin` and
+`rocm_backend_pin` appear only for their respective backends, preserving the
+v1 canonical bytes of earlier profiles. Numbers are
 integers; digests are 64 lowercase hexadecimal characters. Opaque byte sequences
 are base64 JSON strings, including the empty string for empty bytes. Empty key,
 span and stop-ID collections are `[]`, never `null`. Disabled optional features
@@ -69,8 +69,9 @@ not establish model or generation equivalence.
 | `version` | Profile serialization version, currently 1. |
 | `model_id`, `model_digest` | Explicit caller ID and digest of the actual loaded model bytes. Same ID with different bytes misses. |
 | `remote_model` | For OpenAI, the date-pinned API model snapshot; absent for local models. |
-| `backend`, `backend_pin`, `cuda_backend_pin` | Effective CPU/CUDA/WebGPU/OpenAI backend and pinned implementation releases. The unused CUDA pin is empty. |
+| `backend`, `backend_pin`, `cuda_backend_pin` | Effective CPU/CUDA/WebGPU/ROCm/OpenAI backend and pinned implementation releases. The unused CUDA pin is empty. |
 | `webgpu_backend_pin` | Version of the native AMD Vulkan kernels for the `webgpu` selector. Present only when the effective backend is WebGPU. |
+| `rocm_backend_pin` | Version of the HIP kernels and driver integration. Present only for the `rocm` backend. |
 | `compute_quant`, `kv_precision` | Actual compute quantization and effective KV precision. Runtime CPU projection uses `not-applicable` for unavailable CPU KV precision. |
 | `tokenizer` | `model_digest`, `backend_pin` identifying tokenizer contents/implementation. |
 | `template` | `family`, `source`, `renderer_version` for model template rendering. |
@@ -106,8 +107,8 @@ zero and does not reuse a previous translation's KV or recurrent state.
 - CPU uses the native CPU policy. The v1 canonical record continues to omit
   GPU-specific switches and chunk size on CPU. CPU algorithm changes belong
   in the native runtime version.
-- CUDA and AMD Vulkan record batched capability and the selected chunk size.
-  Their path IDs are `cuda` and `webgpu`. Both retain FP32 KV state.
+- CUDA, AMD Vulkan and ROCm record batched capability and the selected chunk size.
+  Their path IDs are `cuda`, `webgpu` and `rocm`. All retain FP32 KV state.
 - No inherited GoInfer settings influence the new kernels. The inactive
   `fast` and `floor` fields are `off` and zero. Older records retain their
   existing serialization and are never migrated into the new profiles.
