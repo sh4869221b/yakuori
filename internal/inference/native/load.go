@@ -30,8 +30,8 @@ func open(ctx context.Context, config modelConfig, load loaders) (engine *Engine
 	if config.quant != "int4" {
 		return nil, ErrUnsupportedQuant
 	}
-	if config.backend != "cpu" && config.backend != "cuda" && config.backend != "webgpu" {
-		return nil, fmt.Errorf("%w: requested %q; choose cpu, cuda or webgpu", ErrUnsupportedBackend, config.backend)
+	if config.backend != "cpu" && config.backend != "cuda" && config.backend != "webgpu" && config.backend != "rocm" {
+		return nil, fmt.Errorf("%w: requested %q; choose cpu, cuda, webgpu or rocm", ErrUnsupportedBackend, config.backend)
 	}
 	path, digest, err := snapshotModel(ctx, config.path, config.snapshotDir, config.checkSHA256)
 	if err != nil {
@@ -71,13 +71,15 @@ func open(ctx context.Context, config modelConfig, load loaders) (engine *Engine
 		return nil, err
 	}
 	options := loadOptions{Backend: config.backend, Quant: config.quant}
-	var gpuPin string
+	var gpuPin, rocmPin, decodePath string
 	var residencyErr error
 	switch config.backend {
 	case "cuda":
 		residencyErr = ErrCUDAResidency
 	case "webgpu":
-		residencyErr, gpuPin = ErrWebGPUResidency, webGPUBackendPin
+		residencyErr, gpuPin, decodePath = ErrWebGPUResidency, webGPUBackendPin, "vulkan-resident"
+	case "rocm":
+		residencyErr, rocmPin, decodePath = ErrROCmResidency, rocmBackendPin, "rocm-resident"
 	}
 	if residencyErr != nil {
 		options.ResidentContext = config.contextTokens
@@ -101,8 +103,8 @@ func open(ctx context.Context, config modelConfig, load loaders) (engine *Engine
 	if residencyErr != nil && (!residentActive || residentCap <= 0 || residentDecline != "") {
 		return nil, fmt.Errorf("%w: active=%t cap=%d decline=%s", residencyErr, residentActive, residentCap, residentDecline)
 	}
-	if backend == "webgpu" && (info.kvPrecision != "f32" || info.decodePath != "vulkan-resident" || info.gpuName == "") {
-		return nil, ErrWebGPUResidency
+	if decodePath != "" && (info.kvPrecision != "f32" || info.decodePath != decodePath || info.gpuName == "") {
+		return nil, residencyErr
 	}
 	modelContext := info.contextTokens
 	if modelContext <= 0 {
@@ -112,7 +114,7 @@ func open(ctx context.Context, config modelConfig, load loaders) (engine *Engine
 	if config.contextTokens > 0 {
 		contextTokens = min(contextTokens, config.contextTokens)
 	}
-	if backend == "cuda" || backend == "webgpu" {
+	if residencyErr != nil {
 		contextTokens = min(contextTokens, residentCap)
 	}
 	tok, err := load.tokenizer(modelPath)
@@ -172,7 +174,7 @@ func open(ctx context.Context, config modelConfig, load loaders) (engine *Engine
 	return &Engine{
 		model: model, tokenizer: tok, stopIDs: stopIDs, currentPFML: currentPFML,
 		info: inference.ModelInfo{
-			WebGPUBackendPin: gpuPin, DecodePath: info.decodePath, GPUName: info.gpuName, GPUDriver: info.gpuDriver,
+			WebGPUBackendPin: gpuPin, ROCmBackendPin: rocmPin, DecodePath: info.decodePath, GPUName: info.gpuName, GPUDriver: info.gpuDriver,
 			BackendPin: backendPin, CUDABackendPin: cudaBackendPin, RequestedBackend: config.backend, Backend: backend, ComputeQuant: quant,
 			ModelSHA256: digest, ContextTokens: contextTokens, PolicySchema: inference.PolicySchemaV1,
 			ModelContextTokens: modelContext, ConfiguredContextTokens: config.contextTokens,

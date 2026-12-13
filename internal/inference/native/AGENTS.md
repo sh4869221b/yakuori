@@ -12,11 +12,11 @@ PLaMo 3 Translate・Index・Qwenのモデル読み込み、トークン化、生
 | 生成と終了分類 | `generate.go`, `finish.go` | drain後にactive状態を解除 |
 | Close連携 | `close.go` | active生成の取消しと完了待ち |
 | モデルと生成 | `model/`, `tokenizer/` | CPU と GPU で重みの解釈、トークン ID、greedy 生成を共有 |
-| GPU演算 | `vulkan/`, `cuda/` | Linux/amd64の明示ビルド。カーネルの変更時は対象パッケージの `go generate` で再生成 |
+| GPU演算 | `vulkan/`, `cuda/`, `rocm/`, `internal/resident/` | Linux/amd64の明示ビルド。Vulkan・CUDAのカーネル変更時は各タグ付きの `go generate` で再生成。ROCmはCUDAと共有のソースをHIPRTCでコンパイル |
 | 実model検査 | `cpu*_smoke_test.go`, `cuda*_test.go` | 専用tagとmodel環境変数 |
 
 ## CONVENTIONS
-- バックエンドは明示的な `cpu` / `cuda` / `webgpu`。既存の `webgpu` はAMD discrete Vulkan adapter 1台でのVulkan直接実行。BF16は読み込み時に量子化し、GGUFのK量子化は元のブロックを使う。
+- バックエンドは明示的な `cpu` / `cuda` / `webgpu` / `rocm`。既存の `webgpu` はAMD discrete Vulkan adapter 1台でのVulkan直接実行。BF16は読み込み時に量子化し、GGUFのK量子化は元のブロックを使う。
 - loaderは元の可変pathではなくprivate snapshotを使う。
 - snapshotは0400にし、load処理終了時にunlinkする。PLaMo bundle展開先も0700/0400でload後に削除する。
 - 生成ごとに位置0から開始し、別リクエストのKV・再帰状態を参照しない。
@@ -35,4 +35,4 @@ PLaMo 3 Translate・Index・Qwenのモデル読み込み、トークン化、生
 - clampされた要求を成功として扱わない。
 - tokenizerやmodelが元pathを再openする経路を作らない。
 - smoke testの通常unit testへの置換を実model検証と報告しない。
-- 実model試験は `cpusmoke` / `cuda,cudasmoke` と対応する `YAKUORI_*` を確認する。
+- 実model試験は `cpusmoke` / `gpu` / `rocm` / `cuda,cudasmoke` と対応する `YAKUORI_*` を確認する。

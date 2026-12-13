@@ -4,7 +4,7 @@
 
 ## 状態
 
-#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate の 0.8B・2B・8B・31B は独自の推論実装で扱います。対応形式と実測条件は[PLaMo 3 の導入手順](docs/plamo3.md)に記載しています。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の人手評価はv1後の作業です。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
+#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/ROCm/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate の 0.8B・2B・8B・31B は独自の推論実装で扱います。対応形式と実測条件は[PLaMo 3 の導入手順](docs/plamo3.md)に記載しています。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の人手評価はv1後の作業です。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
 
 - [実装計画とissue index](https://github.com/sh4869221b/yakuori/issues/1)
 - [PLaMo 3 Translateの導入・実モデル検証](docs/plamo3.md)（Built with PLaMo）
@@ -14,7 +14,7 @@
 
 ## v1の採用方針
 
-- Linux、Go 1.27.3。CPU・CUDA・AMD Vulkan はいずれも `CGO_ENABLED=0` でビルドします。Linux/amd64 で CUDA は `-tags cuda`、AMD は `-tags gpu` を指定します。
+- Linux、Go 1.27.3。CPU・CUDA・AMD Vulkan・ROCm はいずれも `CGO_ENABLED=0` でビルドします。Linux/amd64 で CUDA は `-tags cuda`、AMD Vulkan は `-tags gpu`、ROCm は `-tags rocm` を指定します。
 - 新規の実モデル翻訳・検証には PLaMo 3 Translate 0.8B（登録例のIDは `plamo3-08b`）を使います。Linux/amd64 の CPU と Radeon RX 9070 XT で英日・日英を確認しています。モデル、機能、実行環境の条件がそろわない項目は理由付きで未実施とし、実行して失敗した項目は失敗と記録します。[導入手順・適用範囲](docs/plamo3.md#real-model-runs)
 - ローカルの推論・トークン化・生成は `internal/inference/native` が担当し、ファイル形式の解析と CPU 演算に aikit/v2 を使います。TMは`database/sql`とCGO-free SQLiteを使用します。採用済みの依存pin、text-v1上限とmodel fixtureは[基盤契約](docs/foundation.md)および受入れ記録を参照してください
 - 未検証candidateを確定せず、1 unitでも失敗なら成果fileを公開しない。生成の自動retryなし
@@ -93,8 +93,23 @@ CGO_ENABLED=0 GOTOOLCHAIN=local go build -tags gpu -o ./yakuori-gpu ./cmd/yakuor
 ./yakuori-gpu translate --source-language en --target-language ja --game qa --artifact sample --backend webgpu ./source.txt
 ```
 
-W3翻訳でも `localize --format w3strings` に `--backend webgpu` を指定します。
-固定fixtureと計測コマンドは[AMD受入れ手順](docs/evidence/acceptance/README.md#amd-webgpu-vulkan-run)を参照してください。
+ROCm を使う場合は、Linux/amd64 で HIP と HIPRTC（`libamdhip64.so`、`libhiprtc.so`）を
+読み込めるようにし、HIP から見える AMD GPU を1台に絞ります。
+初回のモデル読み込み時に HIPRTC が対象 GPU 用のカーネルをコンパイルします。
+HIP Graph で演算命令を再利用し、翻訳ごとに新しい入力で位置0から生成します。
+重みと KV キャッシュを GPU に確保できない場合はエラーで終了します。
+
+```sh
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -tags rocm -o ./yakuori-rocm ./cmd/yakuori
+./yakuori-rocm doctor --check-model --backend rocm
+./yakuori-rocm translate --source-language en --target-language ja --game qa --artifact sample --backend rocm ./source.txt
+```
+
+両方を同じバイナリで使う場合は `-tags gpu,rocm` でビルドします。
+`localize --format w3strings` でも `--backend webgpu` または `--backend rocm` を選べます。
+翻訳メモリはバックエンドと実装バージョンごとに区別します。[PLaMo 3 での速度比較](docs/plamo3.md#vulkan-and-rocm)を参照してください。
+
+Vulkan の固定fixtureと計測コマンドは[AMD受入れ手順](docs/evidence/acceptance/README.md#amd-webgpu-vulkan-run)を参照してください。
 
 ## Build / test / run
 

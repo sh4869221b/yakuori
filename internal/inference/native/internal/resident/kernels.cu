@@ -1,5 +1,4 @@
-// Source for kernels.ptx; see the go:generate directive in device.go.
-// CUDA C++ without toolkit headers so kernel regeneration only requires Clang.
+// Shared by HIPRTC and the CUDA PTX generator in cuda/device.go.
 #define DEVICE inline __attribute__((device, always_inline))
 #define KERNEL extern "C" __attribute__((global))
 #define SHARED __attribute__((shared))
@@ -12,15 +11,45 @@ constexpr int warp_width = 32;
 constexpr int block_width = 128;
 constexpr int prefill_batch = 16;
 
+#ifdef __HIP__
+// Each engine loads a private module. Graphs read the current batch at
+// execution time instead of retaining the IDs and position from capture.
+extern "C" {
+__constant__ struct { int pos; int id[128]; } control;
+}
+
+DEVICE int thread() { return threadIdx.x; }
+DEVICE int block_x() { return blockIdx.x; }
+DEVICE int block_y() { return blockIdx.y; }
+DEVICE int block_z() { return blockIdx.z; }
+DEVICE void barrier() { __syncthreads(); }
+DEVICE float exp_f(float x) { return expf(x); }
+DEVICE float log_f(float x) { return logf(x); }
+DEVICE float reciprocal_sqrt(float x) { return rsqrtf(x); }
+DEVICE float round_angle(double angle) {
+    const double turns = nearbyint(angle * 0.15915494309189533577);
+    return float(angle - turns * 6.2831853071795864769);
+}
+DEVICE float cos_f(float angle) { return cosf(angle); }
+DEVICE float sin_f(float angle) { return sinf(angle); }
+DEVICE float half_to_float(Half x) { return float(__builtin_bit_cast(_Float16, x)); }
+DEVICE float warp_shuffle_xor(float x, int lane_mask) {
+#if __has_builtin(__builtin_amdgcn_wave_shuffle)
+    // The XOR masks only address lanes within the same 32-lane group.
+    const int lane = __lane_id() ^ lane_mask;
+    return __builtin_bit_cast(float, __builtin_amdgcn_wave_shuffle(__builtin_bit_cast(int, x), lane));
+#else
+    return __shfl_xor(x, lane_mask, warp_width);
+#endif
+}
+#else
+
 DEVICE int thread() { int v; asm("mov.u32 %0, %%tid.x;" : "=r"(v)); return v; }
 DEVICE int block_x() { int v; asm("mov.u32 %0, %%ctaid.x;" : "=r"(v)); return v; }
 DEVICE int block_y() { int v; asm("mov.u32 %0, %%ctaid.y;" : "=r"(v)); return v; }
 DEVICE int block_z() { int v; asm("mov.u32 %0, %%ctaid.z;" : "=r"(v)); return v; }
 DEVICE void barrier() { asm volatile("bar.sync 0;" ::: "memory"); }
 
-DEVICE int max_i(int a, int b) { return a > b ? a : b; }
-DEVICE int min_i(int a, int b) { return a < b ? a : b; }
-DEVICE float max_f(float a, float b) { return a > b ? a : b; }
 DEVICE float exp_f(float x) {
     float out;
     asm("ex2.approx.f32 %0, %1;" : "=f"(out) : "f"(x * 1.4426950409f));
@@ -36,8 +65,6 @@ DEVICE float reciprocal_sqrt(float x) {
     asm("rsqrt.approx.f32 %0, %1;" : "=f"(out) : "f"(x));
     return out;
 }
-DEVICE float sigmoid(float x) { return 1.f / (1.f + exp_f(-x)); }
-DEVICE float silu(float x) { return x * sigmoid(x); }
 DEVICE float round_angle(double angle) {
     double turns;
     asm("cvt.rni.f64.f64 %0, %1;" : "=d"(turns) : "d"(angle * 0.15915494309189533577));
@@ -58,15 +85,23 @@ DEVICE float half_to_float(Half x) {
     asm("cvt.f32.f16 %0, %1;" : "=f"(out) : "h"(x));
     return out;
 }
-DEVICE float read_half(const Byte *ptr) {
-    return half_to_float(*reinterpret_cast<const Half *>(ptr));
-}
 DEVICE float warp_shuffle_xor(float x, int lane_mask) {
     U32 bits;
     asm("shfl.sync.bfly.b32 %0, %1, %2, 31, 0xffffffff;"
         : "=r"(bits) : "r"(__builtin_bit_cast(U32, x)), "r"(lane_mask));
     return __builtin_bit_cast(float, bits);
 }
+#endif
+
+DEVICE int max_i(int a, int b) { return a > b ? a : b; }
+DEVICE int min_i(int a, int b) { return a < b ? a : b; }
+DEVICE float max_f(float a, float b) { return a > b ? a : b; }
+DEVICE float sigmoid(float x) { return 1.f / (1.f + exp_f(-x)); }
+DEVICE float silu(float x) { return x * sigmoid(x); }
+DEVICE float read_half(const Byte *ptr) {
+    return half_to_float(*reinterpret_cast<const Half *>(ptr));
+}
+
 template <bool maximum>
 DEVICE float warp_reduce(float x) {
     #pragma unroll
@@ -83,6 +118,13 @@ DEVICE float block_reduce(float x, float *partials) {
     x = warp_reduce<maximum>(x);
     if ((t % warp_width) == 0) partials[t / warp_width] = x;
     barrier();
+#ifdef __HIP__
+    // Four wave totals fit in one shared load. Replicate the final two
+    // reduction steps across all waves instead of synchronizing twice.
+    const float a = maximum ? max_f(partials[0], partials[2]) : partials[0] + partials[2];
+    const float b = maximum ? max_f(partials[1], partials[3]) : partials[1] + partials[3];
+    const float result = maximum ? max_f(a, b) : a + b;
+#else
     if (t < warp_width) {
         const float value = t < block_width / warp_width
                               ? partials[t] : (maximum ? lowest : 0.f);
@@ -91,6 +133,7 @@ DEVICE float block_reduce(float x, float *partials) {
     }
     barrier();
     const float result = partials[0];
+#endif
     barrier();
     return result;
 }
@@ -197,11 +240,16 @@ struct Tokens { int id[prefill_batch]; };
 KERNEL void embed(Matrix weight, Tokens tokens, float *out) {
     const int t = block_y(), col = block_x() * block_width + thread();
     if (col >= weight.cols) return;
+#ifdef __HIP__
+    const int id = control.id[t];
+#else
     const int id = tokens.id[t];
+#endif
     const Byte *row = weight.values + U64(id) * row_bytes(weight);
     out[t * weight.cols + col] = weight_value(weight, row, id, col);
 }
 
+#ifndef __HIP__
 // A warp owns an output row, with consecutive lanes reading consecutive weights.
 KERNEL void project(Matrix weight, const float *input, int input_stride,
                     const float *bias, float *out, int out_stride) {
@@ -218,6 +266,7 @@ KERNEL void project(Matrix weight, const float *input, int input_stride,
     sum = warp_reduce<false>(sum);
     if (lane == 0) out[t * out_stride + row] = sum + (bias ? bias[row] : 0.f);
 }
+#endif
 
 KERNEL void rms_norm(const float *in, const float *weight, float *out, int width, float eps) {
     SHARED float reduction[block_width / warp_width];
@@ -229,11 +278,39 @@ KERNEL void rms_norm(const float *in, const float *weight, float *out, int width
     for (int j = thread(); j < width; j += block_width) dst[j] = row[j] * scale * weight[j];
 }
 
+struct Attention {
+    float *q;
+    const float *k, *v;
+    float *cache_k, *cache_v, *scores, *out;
+    int stride, q_head_stride, heads, kv_heads, dim, capacity, position, score_stride;
+};
+
+#ifdef __HIP__
+// The ring reserves the previous window plus the current chunk, so all keys
+// and values can be stored before attention without evicting a live entry.
+KERNEL void key_query_norm_rope(Attention a, const float *qnorm, const float *knorm,
+                                const float *inv_freq, int half_rotary,
+                                float eps, float rope_scale, int slots) {
+    const int width = a.dim, position = control.pos;
+    const bool key = block_x() >= a.heads;
+    const int col = key ? (block_x() - a.heads) * width : block_x() * a.q_head_stride;
+    const int from = block_y() * a.stride + col;
+    const float *head = (key ? a.k : a.q) + from;
+    const float *norm = key ? knorm : qnorm;
+    const int slot = (position + block_y()) % slots;
+    const U64 to = U64(slot) * a.kv_heads * width + col;
+    float *dst = key ? a.cache_k + to : a.q + from;
+    if (key) {
+        for (int j = thread(); j < width; j += block_width) a.cache_v[to + j] = a.v[from + j];
+    }
+#else
 KERNEL void key_query_norm_rope(float *data, int token_stride, int head_stride, int width,
                                 const float *norm, const float *inv_freq, int half_rotary,
                                 int position, float eps, float rope_scale) {
-    SHARED float reduction[block_width / warp_width];
     float *head = data + block_y() * token_stride + block_x() * head_stride;
+    float *dst = head;
+#endif
+    SHARED float reduction[block_width / warp_width];
     float scale = 1.f;
     if (norm) {
         float sum = 0.f;
@@ -246,22 +323,22 @@ KERNEL void key_query_norm_rope(float *data, int token_stride, int head_stride, 
         const float cosine = cos_f(angle) * rope_scale, sine = sin_f(angle) * rope_scale;
         const float a = head[j] * scale * (norm ? norm[j] : 1.f);
         const float b = head[k] * scale * (norm ? norm[k] : 1.f);
-        head[j] = a * cosine - b * sine;
-        head[k] = b * cosine + a * sine;
+        dst[j] = a * cosine - b * sine;
+        dst[k] = b * cosine + a * sine;
     }
     if (norm) {
         for (int j = 2 * half_rotary + thread(); j < width; j += block_width) {
-            head[j] *= scale * norm[j];
+            const float multiplier = scale * norm[j];
+            dst[j] = head[j] * multiplier;
         }
+#ifdef __HIP__
+    } else if (key) {
+        for (int j = 2 * half_rotary + thread(); j < width; j += block_width) dst[j] = head[j];
+#endif
     }
 }
 
-struct Attention {
-    const float *q, *k, *v;
-    float *cache_k, *cache_v, *scores, *out;
-    int stride, q_head_stride, heads, kv_heads, dim, capacity, position, score_stride;
-};
-
+#ifndef __HIP__
 DEVICE const float *attention_source(const float *current, const float *cache,
                                      const Attention &a, int pos, int kv_offset) {
     if (pos >= a.position) return current + (pos - a.position) * a.stride + kv_offset;
@@ -328,6 +405,8 @@ KERNEL void add_residual(float *x, const float *sublayer, int size) {
     if (i < size) x[i] += sublayer[i];
 }
 
+#endif
+
 KERNEL void swiglu(float *gate, const float *up, int width, int stride) {
     const int i = block_x() * block_width + thread();
     if (i >= width) return;
@@ -336,13 +415,18 @@ KERNEL void swiglu(float *gate, const float *up, int width, int stride) {
 }
 
 struct Recurrent {
-    const float *qkv, *conv, *gate, *alpha, *beta, *a, *dt, *norm;
+    const float *qkv, *conv, *gate;
+    float *alpha, *beta;
+    const float *a, *dt, *norm;
     float *history, *state, *mixed, *out;
     int channels, dim, heads, key_heads, taps, position, count;
     float epsilon;
 };
 
 KERNEL void conv_silu(Recurrent r) {
+#ifdef __HIP__
+    r.position = control.pos;
+#endif
     const int col = block_x() * block_width + thread(), token = block_y();
     if (col >= r.channels) return;
     float sum = 0.f;
@@ -358,6 +442,9 @@ KERNEL void conv_silu(Recurrent r) {
 }
 
 KERNEL void store_conv_history(Recurrent r) {
+#ifdef __HIP__
+    r.position = control.pos;
+#endif
     const int col = block_x() * block_width + thread();
     const int token = block_y() + max_i(r.count - (r.taps - 1), 0);
     if (col >= r.channels) return;
@@ -368,6 +455,9 @@ KERNEL void store_conv_history(Recurrent r) {
 // Each block advances one Gated DeltaNet head in time order. State columns
 // belong to the same lane on every step, so only RMS/L2 reductions synchronize.
 KERNEL void gated_delta(Recurrent r) {
+#ifdef __HIP__
+    r.position = control.pos;
+#endif
     SHARED float reduction[block_width / warp_width];
     const int h = block_x(), col = thread(), width = r.dim;
     const int key_head = h / (r.heads / r.key_heads), key_width = r.key_heads * width;

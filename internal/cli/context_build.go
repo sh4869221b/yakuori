@@ -37,7 +37,7 @@ func parseContextBuild(args []string) (contextBuildCommand, string, error) {
 	flags.StringVar(&scope.ArtifactNamespace, "artifact", "", "required artifact namespace")
 	flags.StringVar(&command.outputDir, "output-dir", "", "existing directory for a new candidate file")
 	flags.BoolVar(&command.infer, "infer", false, "generate additional candidates using the selected local model")
-	flags.StringVar(&command.backend, "backend", "cpu", "inference backend: cpu, cuda or webgpu (requires --infer)")
+	flags.StringVar(&command.backend, "backend", "cpu", "inference backend: cpu, cuda, webgpu or rocm (requires --infer)")
 	flags.StringVar(&command.against, "against", "", "compare with a validated pack and report collisions (requires --infer)")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: yakuori context build [options] FILE")
@@ -52,7 +52,7 @@ func parseContextBuild(args []string) (contextBuildCommand, string, error) {
 	if flagErr != nil || flags.NArg() != 1 || flags.Arg(0) == "" || flags.Arg(0) == "-" ||
 		scope.SourceLanguage == "" || scope.TargetLanguage == "" || scope.GameNamespace == "" ||
 		scope.ArtifactNamespace == "" || command.outputDir == "" ||
-		command.backend != "cpu" && command.backend != "cuda" && command.backend != "webgpu" {
+		!isLocalBackend(command.backend) {
 		return command, "", errInvalidContextBuildArguments
 	}
 	var invalid bool

@@ -121,29 +121,44 @@ func TestCanonicalInferenceProfileEffectiveConditions(t *testing.T) {
 	}
 }
 
-func TestWebGPUCanonicalProfile(t *testing.T) {
+func TestAMDCanonicalProfile(t *testing.T) {
 	info, prepared, input := inferenceProfileFixture()
 	request := profileRequest(t, prepared, 128, time.Second)
 	cpu, err := localize.NewCanonicalInferenceProfile(info, request, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	info.Backend = "webgpu"
-	info.Prefill = inference.PrefillPolicy{Path: "webgpu", Fast: "off"}
-	info.ResidentActive, info.ResidentContextCap, info.ContextTokens = true, 4096, 4096
-	info.WebGPUBackendPin, info.KVPrecision = "webgpu-v1", "f32"
-	gpu, err := localize.NewCanonicalInferenceProfile(info, request, input)
-	if err != nil || cpu.Digest() == gpu.Digest() {
-		t.Fatalf("WebGPU identity changed=%t error=%v", cpu.Digest() != gpu.Digest(), err)
-	}
-	info.WebGPUBackendPin = "webgpu-v2"
-	update, err := localize.NewCanonicalInferenceProfile(info, request, input)
-	if err != nil || update.Digest() == gpu.Digest() {
-		t.Fatalf("WebGPU revision changed=%t error=%v", update.Digest() != gpu.Digest(), err)
-	}
-	info.ResidentActive = false
-	if _, err := localize.NewCanonicalInferenceProfile(info, request, input); !errors.Is(err, localize.ErrInferenceProfile) {
-		t.Fatalf("WebGPU without residency: %v", err)
+	for _, backend := range []string{"webgpu", "rocm"} {
+		t.Run(backend, func(t *testing.T) {
+			info := info
+			info.Backend = backend
+			info.Prefill = inference.PrefillPolicy{Path: backend, Fast: "off"}
+			info.ResidentActive, info.ResidentContextCap, info.ContextTokens = true, 4096, 4096
+			info.KVPrecision = "f32"
+			pin := &info.WebGPUBackendPin
+			if backend == "rocm" {
+				pin = &info.ROCmBackendPin
+			}
+			*pin = backend + "-v1"
+			gpu, err := localize.NewCanonicalInferenceProfile(info, request, input)
+			if err != nil || cpu == gpu {
+				t.Fatalf("GPU identity changed=%t error=%v", cpu != gpu, err)
+			}
+			*pin = backend + "-v2"
+			update, err := localize.NewCanonicalInferenceProfile(info, request, input)
+			if err != nil || update == gpu {
+				t.Fatalf("GPU revision changed=%t error=%v", update != gpu, err)
+			}
+			*pin = ""
+			if _, err := localize.NewCanonicalInferenceProfile(info, request, input); !errors.Is(err, localize.ErrInferenceProfile) {
+				t.Fatalf("GPU without pin: %v", err)
+			}
+			*pin = backend + "-v1"
+			info.ResidentActive = false
+			if _, err := localize.NewCanonicalInferenceProfile(info, request, input); !errors.Is(err, localize.ErrInferenceProfile) {
+				t.Fatalf("GPU without residency: %v", err)
+			}
+		})
 	}
 }
 

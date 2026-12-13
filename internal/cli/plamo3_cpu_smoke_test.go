@@ -75,7 +75,7 @@ func testPlamoCLI(t *testing.T, source, id, backend string) {
 				details := &AcceptanceDetails{ExpectedModelID: id, ExpectedModelSHA256: modelSHA}
 				result, err := command.executeObserved(ctx, &stdout, paths, registry.OpenSelected, observation, details)
 				// Different size and quantization choices may use different wording.
-				if backend == "webgpu" && attempt == 0 {
+				if backend != "cpu" && attempt == 0 {
 					want = stdout.String()
 				}
 				if err != nil || !result.TMCommitted || want == "" || stdout.String() != want {
@@ -84,7 +84,7 @@ func testPlamoCLI(t *testing.T, source, id, backend string) {
 				if details.Info.Backend != backend || details.Info.Template.Family != "pfml3-translation-v1" ||
 					details.Info.Prompt.Variant != "plamo3-translation" ||
 					backend == "cpu" && details.Info.ComputeQuant != "int4" ||
-					backend == "webgpu" && (!details.Info.ResidentActive || details.Info.KVPrecision != "f32") {
+					backend != "cpu" && (!details.Info.ResidentActive || details.Info.KVPrecision != "f32") {
 					t.Fatalf("unexpected model info: %+v", details.Info)
 				}
 				expectedCalls := 1
@@ -105,4 +105,13 @@ func testPlamoCLI(t *testing.T, source, id, backend string) {
 			}
 		})
 	}
+}
+
+func testPlamoGPU(t *testing.T, backend string) {
+	t.Helper()
+	path := os.Getenv("YAKUORI_PLAMO_MODEL")
+	if path == "" {
+		t.Skip("set YAKUORI_PLAMO_MODEL to a local PLaMo GGUF or checkpoint")
+	}
+	testPlamoCLI(t, path, "plamo3-gpu", backend)
 }

@@ -68,7 +68,8 @@ LSPで確認済みの主要シンボル。シンボル単位の参照数はダ�
 
 - Coreは全unitの保護・planを先に完成させ、unitごとに生成・復元・Validate（TM候補は再検証）を行う。全件成功後にartifact検証 → TM commit → 出力へ進む。
 - CUDA経路は `cuda` tag、`linux/amd64`、NVIDIA driverを前提とする。
-- AMD経路は `gpu` tag、`CGO_ENABLED=0`、`linux/amd64`、単一のAMD discrete Vulkan adapterとhost-visible VRAMを前提とする。`webgpu` は既存のCLI名。
+- AMD Vulkan経路は `gpu` tag、`CGO_ENABLED=0`、`linux/amd64`、単一のAMD discrete Vulkan adapterとhost-visible VRAMを前提とする。`webgpu` は既存のCLI名。
+- AMD ROCm経路は `rocm` tag、`CGO_ENABLED=0`、`linux/amd64`、HIP・HIPRTCと単一の可視GPUを前提とする。
 - arm64の確認はcross-buildのみ。unit testの成功は実推論の成功を意味しない。
 - `tools/cpuspike`、`tools/w3spike`、`research/publication` は研究用として分離されている。
 

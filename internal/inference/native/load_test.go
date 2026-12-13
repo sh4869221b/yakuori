@@ -137,17 +137,24 @@ func TestOpenOptionsValidation(t *testing.T) {
 	}
 }
 
-func TestOpenUnavailableCUDABeforeSnapshot(t *testing.T) {
-	if cudaBackendPin != "" {
-		t.Skip("CUDA backend is built in")
-	}
+func TestOpenUnavailableGPUBeforeSnapshot(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	t.Setenv("TMPDIR", missing)
-	engine, err := OpenWithOptions(context.Background(), filepath.Join(missing, "model.gguf"), Options{
-		Backend: "cuda", ComputeQuant: "int4", ContextTokens: 4096,
-	})
-	if engine != nil || !errors.Is(err, ErrUnsupportedBackend) || !strings.Contains(err.Error(), "CUDA backend not built in") {
-		t.Fatalf("engine=%v error=%v", engine, err)
+	for _, tc := range []struct{ backend, pin, name string }{
+		{"cuda", cudaBackendPin, "CUDA"},
+		{"rocm", rocmBackendPin, "ROCm"},
+	} {
+		t.Run(tc.backend, func(t *testing.T) {
+			if tc.pin != "" {
+				t.Skip("backend is built in")
+			}
+			engine, err := OpenWithOptions(t.Context(), filepath.Join(missing, "model.gguf"), Options{
+				Backend: tc.backend, ComputeQuant: "int4", ContextTokens: 4096,
+			})
+			if engine != nil || !errors.Is(err, ErrUnsupportedBackend) || !strings.Contains(err.Error(), tc.name+" backend not built in") {
+				t.Fatalf("engine=%v error=%v", engine, err)
+			}
+		})
 	}
 }
 

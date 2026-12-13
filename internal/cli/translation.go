@@ -78,7 +78,7 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 	}
 	if details != nil {
 		details.ModelID, details.Info = id, info
-		requireResident := command.backend == "cuda" || command.backend == "webgpu"
+		requireResident := command.backend == "cuda" || command.backend == "webgpu" || command.backend == "rocm"
 		if id != details.ExpectedModelID || info.ModelSHA256 != details.ExpectedModelSHA256 || info.RequestedBackend != command.backend || info.Backend != command.backend || requireResident && (!info.ResidentActive || info.ResidentContextCap <= 0) {
 			return result, &localize.Error{Phase: "profile", Err: errors.New("acceptance model or backend mismatch")}
 		}

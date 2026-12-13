@@ -1,4 +1,4 @@
-//go:build cpusmoke || gpu
+//go:build cpusmoke || gpu || rocm
 
 package native
 

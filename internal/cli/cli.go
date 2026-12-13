@@ -160,6 +160,15 @@ type translationCommand struct {
 	options                                                 publication.Options
 }
 
+func isLocalBackend(backend string) bool {
+	switch backend {
+	case "cpu", "cuda", "webgpu", "rocm":
+		return true
+	default:
+		return false
+	}
+}
+
 func parseTranslation(action string, args []string) (translationCommand, string, error) {
 	command := translationCommand{action: action, format: "text"}
 	var output string
@@ -172,7 +181,7 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 	flags.StringVar(&command.targetLanguage, "target-language", "", "required target language")
 	flags.StringVar(&command.scope.GameNamespace, "game", "", "required game namespace")
 	flags.StringVar(&command.scope.ArtifactNamespace, "artifact", "", "required artifact namespace")
-	flags.StringVar(&command.backend, "backend", "cpu", "cpu, cuda, webgpu or openai")
+	flags.StringVar(&command.backend, "backend", "cpu", "cpu, cuda, webgpu, rocm or openai")
 	flags.StringVar(&command.openaiModel, "openai-model", "", "pinned OpenAI model snapshot (required for openai)")
 	if action == "localize" {
 		flags.StringVar(&command.format, "format", "", "required format: text, generic-json, or w3strings (binary Witcher 3 table)")
@@ -204,7 +213,7 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 	if flags.NArg() != 1 || flags.Arg(0) == "" || flags.Arg(0) == "-" ||
 		command.sourceLanguage == "" || command.targetLanguage == "" ||
 		command.scope.GameNamespace == "" || command.scope.ArtifactNamespace == "" ||
-		command.backend != "cpu" && command.backend != "cuda" && command.backend != "webgpu" && command.backend != "openai" || (command.backend == "openai") != (command.openaiModel != "") {
+		!isLocalBackend(command.backend) && command.backend != "openai" || (command.backend == "openai") != (command.openaiModel != "") {
 		return command, "", errInvalidLocalizeArguments
 	}
 	if action == "localize" && command.format != "text" && command.format != "generic-json" && command.format != "w3strings" {
