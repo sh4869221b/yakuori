@@ -72,9 +72,9 @@
       "dependencyDashboardApproval": true
     },
     {
-      "matchDatasources": ["custom.go-linux-amd64"],
+      "description": "Open ordinary minor-update pull requests without dashboard approval.",
       "matchUpdateTypes": ["minor"],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": false
     },
     {
       "description": "Keep inference and GPU dependencies separate from routine updates.",
