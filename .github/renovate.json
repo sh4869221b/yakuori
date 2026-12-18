@@ -1,0 +1,87 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:daily"],
+  "timezone": "Asia/Tokyo",
+  "enabledManagers": ["gomod", "github-actions", "custom.regex"],
+  "automerge": false,
+  "prConcurrentLimit": 3,
+  "customDatasources": {
+    "go-linux-amd64": {
+      "defaultRegistryUrlTemplate": "https://go.dev/dl/?mode=json&include=all",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": [ $[stable].files[os='linux' and arch='amd64' and kind='archive' and sha256].{\"version\": $substringAfter(version, 'go'), \"digest\": sha256} ], \"sourceUrl\": \"https://github.com/golang/go\"}"
+      ]
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["ci/*Dockerfile", "ci/verify.sh"],
+      "matchStrings": [
+        "https://go\\.dev/dl/go(?<currentValue>\\d+\\.\\d+\\.\\d+)\\.linux-amd64\\.tar\\.gz -o /tmp/go\\.tar\\.gz \\\\\\s+&& echo '(?<currentDigest>[a-f0-9]{64})",
+        "go env GOVERSION\\)\" = go(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "go-linux-amd64",
+      "datasourceTemplate": "custom.go-linux-amd64",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Respect the minimum Go version in go.mod and keep go.sum tidy.",
+      "matchManagers": ["gomod"],
+      "constraintsFiltering": "strict",
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "description": "Let the SQLite driver select its matching libc version.",
+      "matchPackageNames": ["modernc.org/libc"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "Go module patches"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "indirect Go module updates"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "GitHub Actions patches and digests"
+    },
+    {
+      "description": "Keep the Docker archives, SHA-256 checksums and exact Go version checks together.",
+      "matchDatasources": ["custom.go-linux-amd64"],
+      "groupName": "Go CI toolchain",
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Review major and potentially breaking updates, including pre-1.0 modules.",
+      "matchJsonata": ["updateType = 'major' or isBreaking = true"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchDatasources": ["custom.go-linux-amd64"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Keep inference and GPU dependencies separate from routine updates.",
+      "matchPackageNames": ["github.com/ebitengine/purego", "github.com/eitamring/gocudrv", "github.com/townsendmerino/aikit/**"],
+      "groupName": "inference and GPU dependencies",
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": ["マージ前に影響する推論バックエンドを実機で検証してください。通常の CI では GPU 推論を確認できません。"]
+    }
+  ]
+}
