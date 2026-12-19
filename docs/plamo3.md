@@ -46,19 +46,20 @@ For higher precision on this card, choose a smaller model.
 
 On a Radeon RX 9070 XT with a Ryzen 7 9700X (CachyOS Linux/amd64,
 Go 1.27.5, ROCm 10.2, HIP 7.17), the v3 kernels reduced warm
-English-to-Japanese generation time by 38.4% on the long 0.8B example
+English-to-Japanese generation time by 38.6% on the long 0.8B example
 and 31.6% on 2B. Most of the improvement came after the first prediction.
-On the long 0.8B input, time to the first token increased by 0.4 ms.
-Both models used Q4_K_M GGUF with FP32 accumulation and KV storage.
+On the 26-token 0.8B prompt, time to the first token went from
+5.70 to 5.85 ms. Both models used Q4_K_M GGUF with FP32 accumulation
+and KV storage.
 
 | Model | Input / output tokens | v2 p50 / p95 (ms) | v3 p50 / p95 (ms) | First token p50, v2 → v3 (ms) | Decode p50, v2 → v3 (tokens/s) |
 |---|---:|---:|---:|---:|---:|
-| 0.8B | 26 / 7 | 19.05 / 22.66 | 15.44 / 16.84 | 5.69 → 5.18 | 522.7 → 681.7 |
-| 0.8B | 117 / 128 | 264.14 / 264.73 | 187.79 / 188.03 | 14.74 → 14.65 | 513.5 → 739.3 |
-| 0.8B | 266 / 287 | 708.57 / 710.48 | 436.46 / 436.95 | 34.95 → 35.34 | 426.3 → 715.5 |
-| 2B | 26 / 7 | 48.77 / 55.74 | 40.72 / 46.86 | 15.90 → 15.64 | 212.0 → 278.4 |
-| 2B | 117 / 124 | 681.87 / 682.58 | 509.30 / 509.76 | 63.91 → 63.65 | 200.7 → 278.3 |
-| 2B | 266 / 294 | 1788.76 / 1791.10 | 1224.08 / 1225.00 | 143.76 → 142.05 | 178.7 → 271.7 |
+| 0.8B | 26 / 7 | 19.05 / 22.63 | 16.46 / 19.21 | 5.70 → 5.85 | 522.5 → 658.3 |
+| 0.8B | 117 / 128 | 263.91 / 264.64 | 187.46 / 187.62 | 14.69 → 14.32 | 513.8 → 739.3 |
+| 0.8B | 266 / 287 | 708.23 / 710.22 | 435.19 / 435.49 | 35.01 → 33.81 | 426.5 → 715.1 |
+| 2B | 26 / 7 | 48.69 / 55.92 | 40.46 / 46.92 | 15.87 → 15.39 | 212.2 → 278.4 |
+| 2B | 117 / 124 | 682.05 / 683.28 | 508.89 / 509.79 | 64.13 → 63.06 | 200.7 → 278.2 |
+| 2B | 266 / 294 | 1787.82 / 1791.15 | 1222.57 / 1223.15 | 143.78 → 139.94 | 178.8 → 271.6 |
 
 The comparison ran v2 (`86eb7f1`), v3, then v2 again. Each run measured
 20 fresh generations per input after two warmups. The v2 columns pool the
@@ -70,6 +71,11 @@ intervals between the first and last output tokens. Both versions returned
 identical token sequences and text on these inputs and an 83-token
 Japanese-to-English example.
 
+Short runs are sensitive to GPU warmup. In a separate comparison with
+42 warmups and 100 measured generations per run, median time on the
+26-token input went from 16.44 to 14.16 ms on 0.8B and from 48.76 to
+40.54 ms on 2B.
+
 These timings measure the inference engine. The 266-token prompt contains
 1,504 source bytes, exceeding the [980-byte input limit for a single
 `text-v1` file](foundation.md#current-cli--error-contract). The separate CLI
@@ -77,8 +83,8 @@ check used two files split at a sentence boundary.
 
 The `decode-long` benchmark uses 256 fixed input IDs and measures 256 greedy
 steps after the first prediction, with no stop IDs. We ran three sets of
-three iterations. Median throughput rose from 430.7 to 716.9 tokens/s on
-0.8B and from 180.9 to 272.1 tokens/s on 2B. Set `YAKUORI_PLAMO_MODEL` to
+three iterations. Median throughput rose from 430.7 to 718.8 tokens/s on
+0.8B and from 180.9 to 272.9 tokens/s on 2B. Set `YAKUORI_PLAMO_MODEL` to
 each GGUF in turn.
 
 ```sh

@@ -182,15 +182,23 @@ DEVICE void project_tile(Matrix w, const float *input, int input_stride, const f
             }
         }
     }
+    // A wave reduction gives every lane the same sum. Assign one lane
+    // per token to combine the tail checks and write all rows together.
+    static_assert(tile <= warp_width);
+    float result[rows] = {};
     #pragma unroll
     for (int t = 0; t < tile; ++t) {
-        if (start + t >= count) break;
         #pragma unroll
         for (int r = 0; r < rows; ++r) {
-            if (row + r >= w.rows) break;
             const float sum = warp_reduce<false>(sums[t][r]);
-            if (lane == 0) out[(start + t) * out_stride + row + r] = sum + (bias ? bias[row + r] : 0.f);
+            if (lane == t) result[r] = sum;
         }
+    }
+    if (lane >= tile || start + lane >= count) return;
+    #pragma unroll
+    for (int r = 0; r < rows; ++r) {
+        if (row + r >= w.rows) break;
+        out[(start + lane) * out_stride + row + r] = result[r] + (bias ? bias[row + r] : 0.f);
     }
 }
 
