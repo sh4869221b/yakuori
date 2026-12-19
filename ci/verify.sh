@@ -78,6 +78,8 @@ done
 go build ./cmd/yakuori
 # Test-only offline observer self-test (strace and python3 come from the CI image).
 python3 ci/test-test-events.py
+# Synthetic PO checks need neither gettext tools nor game data.
+python3 -B -m unittest discover -s research/wesnoth
 observer_join
 # Model-free acquisition failures against the built binary; no MODEL env is set,
 # so normal CI never fetches or places a model.

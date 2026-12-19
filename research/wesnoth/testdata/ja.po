@@ -1,0 +1,52 @@
+# Synthetic Yakuori fixture, MIT. No game files or third-party translations.
+msgid ""
+msgstr ""
+"Project-Id-Version: Yakuori Trial 1\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-19 00:00+0000\n"
+"PO-Revision-Date: 2026-12-19 00:00+0000\n"
+"Last-Translator: Yakuori Trial\n"
+"Language-Team: Japanese\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#. Two different buttons with the same visible label.
+#: trial/menu.cfg:1
+msgid "camp^Rest"
+msgstr ""
+
+#: trial/menu.cfg:2
+msgid "inn^Rest"
+msgstr ""
+
+#: trial/menu.cfg:3
+msgid "action^<b>Open</b>"
+msgstr ""
+
+#. Already translated. Leave the entry untouched.
+#: trial/menu.cfg:4
+msgid "menu^Cancel"
+msgstr "キャンセル"
+
+#: trial/road.cfg:1
+msgid "If the lamp is red, do not open the gate."
+msgstr ""
+
+#: trial/road.cfg:2
+msgid "Wait here for 3 minutes."
+msgstr ""
+
+#: trial/road.cfg:3
+msgid "Welcome, $name|!"
+msgstr ""
+
+#: trial/road.cfg:4
+msgid "Café: $name|"
+msgstr ""
+
+#: trial/road.cfg:5
+msgid "Press \"Start\"."
+msgstr ""
