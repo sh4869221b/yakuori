@@ -40,7 +40,7 @@ yakuori context validate ./context/approved.json
 
 用語・既存訳に、原文、訳文、種別、作品／artifact、安定ID、話者／場面、出典、ライセンス、許諾、確認状態、採否を記録する。公式訳・シリーズ用語は利用条件を確認して参照する。無断転載や別作品の訳文の機械的流用をしない。
 
-Yakuoriの中立辞書v1は `version` と `entries`、各行の `id`、`kind` (`term` / `translation`)、言語対などを扱う。詳細は[中立辞書の契約](https://github.com/sh4869221b/yakuori/blob/main/docs/neutral-dictionary-v1.md)。内部Native経路を新たに実装する依頼でない限り、存在しない辞書CLIや内部API呼出しを作らない。`examples/neutral-dictionary.json` は合成された候補の例で、承認済み翻訳の取込みを意味しない。
+Yakuoriの中立辞書v1は `version` と `entries`、各行の `id`、`kind` (`term` / `translation`)、言語対などを扱う。詳細は[中立辞書の契約](https://github.com/sh4869221b/yakuori/blob/main/docs/neutral-dictionary-v1.md)。ローカルの翻訳CLIでは `--dictionary FILE --dictionary-decisions FILE` で原本のSHA-256と全IDの採否を照合する。利用条件を手元で確認した用語だけなら `--glossary FILE` の配列で指定できる。必須は `mandatory`、推奨は `prefer`、原文維持は `protect`。参照止まりや不一致の診断を確認し、競合した場合は訳を公開しない。`examples/neutral-dictionary.json` は合成された候補の例で、承認済み翻訳の取込みを意味しない。
 
 既存訳を採用するには許諾、現在の原文、言語、ID、場面・話者、保護制約を照合する。同一原文だけでは十分ではない。競合する訳は保留する。
 

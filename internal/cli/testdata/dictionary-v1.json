@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "term-0", "kind": "term", "source_language": "en", "target_language": "ja",
+      "source": "signal lantern", "target": "信号灯",
+      "provenance": "Yakuori synthetic terms", "confirmation": "confirmed",
+      "license": {"name": "MIT", "permission": "allowed"}
+    },
+    {
+      "id": "term-1", "kind": "term", "source_language": "en", "target_language": "ja",
+      "source": "night watch", "target": "夜警",
+      "provenance": "Yakuori synthetic terms", "confirmation": "confirmed",
+      "license": {"name": "MIT", "permission": "allowed"}
+    }
+  ]
+}

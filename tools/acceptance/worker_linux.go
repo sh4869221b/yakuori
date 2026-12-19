@@ -23,6 +23,8 @@ import (
 // WorkerRequest describes one production translation; it is also the direct
 // child-process interface for a performance supervisor.
 type WorkerRequest struct {
+	Glossary                           string `json:",omitempty"`
+	GlossarySHA256                     string `json:",omitempty"`
 	RunID, FixtureID, Mode             string
 	Source, Output, SourceLanguage     string
 	SourceSHA256, ModelID, ModelSHA256 string
@@ -140,10 +142,18 @@ func RunWorker(ctx context.Context, req WorkerRequest, open EngineOpener) (resul
 		return result, err
 	}
 	result.Observation.SourceSHA256 = source
+	if (req.Glossary == "") != (req.GlossarySHA256 == "") {
+		return result, errors.New("worker requires glossary and pin together")
+	}
+	result.Details.ExpectedGlossarySHA256 = req.GlossarySHA256
 	result.Details.ExpectedModelID, result.Details.ExpectedModelSHA256 = req.ModelID, model
 	paths := req.ModelPaths
 	paths.Data = req.TMData
-	args := []string{"--format", "w3strings", "--source-language", req.SourceLanguage, "--target-language", "ja", "--game", req.Game, "--artifact", req.Artifact, "--backend", req.Backend, "--output", req.Output, req.Source}
+	args := []string{"--format", "w3strings", "--source-language", req.SourceLanguage, "--target-language", "ja", "--game", req.Game, "--artifact", req.Artifact, "--backend", req.Backend, "--output", req.Output}
+	if req.Glossary != "" {
+		args = append(args, "--glossary", req.Glossary)
+	}
+	args = append(args, req.Source)
 	timedOpen := func(ctx context.Context, backend string) (string, inference.Engine, error) {
 		started := time.Now()
 		id, engine, openErr := open(ctx, backend)
@@ -203,7 +213,7 @@ func (e *amdObservedEngine) Generate(ctx context.Context, req inference.Generati
 func OpenRegistered(paths config.Paths) EngineOpener { return models.New(paths).OpenSelected }
 
 func (r WorkerResult) CheckRequest(req WorkerRequest) error {
-	if r.RunID != req.RunID || r.FixtureID != req.FixtureID || r.Mode != req.Mode {
+	if r.RunID != req.RunID || r.FixtureID != req.FixtureID || r.Mode != req.Mode || r.Details.GlossarySHA256 != req.GlossarySHA256 {
 		return fmt.Errorf("worker result does not match request")
 	}
 	return nil

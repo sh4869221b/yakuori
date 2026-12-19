@@ -26,6 +26,7 @@ import (
 )
 
 type RunOptions struct {
+	Glossary, GlossarySHA256                       string
 	Manifest, Criteria, Root, Repository, Evidence string
 	ModelID, ModelSHA256, Game, Artifact           string
 	Backend                                        string
@@ -244,6 +245,7 @@ type OracleResult struct {
 func oracleNotRun() OracleResult { return OracleResult{Execution: "not_run", Comparison: "not_run"} }
 
 type RunRecord struct {
+	GlossarySHA256  string             `json:"glossary_sha256,omitempty"`
 	Schema          string             `json:"schema"`
 	Status          string             `json:"status"`
 	FailurePhase    string             `json:"failure_phase,omitempty"`
@@ -673,6 +675,17 @@ func runWith(ctx context.Context, opts RunOptions, launch WorkerLauncher, oracle
 		record.FailurePhase = "arguments"
 		return record, errors.New("missing acceptance arguments")
 	}
+	if (opts.Glossary == "") != (opts.GlossarySHA256 == "") {
+		record.FailurePhase = "glossary_pin"
+		return record, errors.New("provide glossary and SHA-256 together")
+	}
+	if opts.Glossary != "" {
+		if _, err = decodeDigest(opts.GlossarySHA256); err != nil {
+			record.FailurePhase = "glossary_pin"
+			return record, err
+		}
+		record.GlossarySHA256 = opts.GlossarySHA256
+	}
 	if _, err = decodeDigest(opts.ModelSHA256); err != nil {
 		record.FailurePhase = "model_pin"
 		return record, err
@@ -822,7 +835,13 @@ func runWith(ctx context.Context, opts RunOptions, launch WorkerLauncher, oracle
 					modeCtx, modeCancel = context.WithTimeout(ctx, measurement.options.WallLimit)
 				}
 			}
-			req := WorkerRequest{RunID: dirName + "-" + mode, FixtureID: fixture.ID, Mode: mode, Source: source, SourceLanguage: fixture.Language, SourceSHA256: fixture.SHA256, ModelID: opts.ModelID, ModelSHA256: opts.ModelSHA256, Backend: backend, GPUPCI: gpuPCI, Game: opts.Game, Artifact: opts.Artifact, TMData: tmDir, ModelPaths: opts.ModelPaths, Output: filepath.Join(dir, mode+".w3strings")}
+			req := WorkerRequest{
+				Glossary: opts.Glossary, GlossarySHA256: opts.GlossarySHA256,
+				RunID: dirName + "-" + mode, FixtureID: fixture.ID, Mode: mode, Source: source,
+				SourceLanguage: fixture.Language, SourceSHA256: fixture.SHA256, ModelID: opts.ModelID, ModelSHA256: opts.ModelSHA256,
+				Backend: backend, GPUPCI: gpuPCI, Game: opts.Game, Artifact: opts.Artifact, TMData: tmDir,
+				ModelPaths: opts.ModelPaths, Output: filepath.Join(dir, mode+".w3strings"),
+			}
 			entry := record.Runs[position]
 			entry.Status = "fail"
 			if measurement != nil {

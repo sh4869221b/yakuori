@@ -47,7 +47,7 @@ yakuori localize --format text --source-language en --target-language ja \
   --output ./work/translated/plain.txt ./work/extracted/plain.txt
 ```
 
-`translate` はUTF-8通常ファイルを受けてstdoutに訳文を出す。文字列位置引数、標準入力、旧設計の `--to`、`--adapter`、未実装の `--context`、`--dictionary` などは仮定しない。基準のCLI実装は通常翻訳に空の用語集を使う。Context Pack・辞書の利用は[context-review.md](context-review.md)を参照。
+`translate` はUTF-8通常ファイルを受けてstdoutに訳文を出す。文字列位置引数、標準入力、旧設計の `--to`、`--adapter`、未実装の `--context` は仮定しない。`--glossary FILE` または `--dictionary FILE --dictionary-decisions FILE` を明示したローカル翻訳だけが対象の用語を使用する。Context Pack・辞書の利用は[context-review.md](context-review.md)を参照。
 
 ## 既定上限と運用
 

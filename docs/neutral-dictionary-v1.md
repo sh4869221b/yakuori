@@ -23,6 +23,32 @@ Native では `localize.ContextPackOptions.Dictionary` にカタログを渡し�
 
 確定候補は復元後の訳文として現在の unit の検証に渡します。保護文字列の欠落や必須用語違反があれば公開前に失敗します。全件の受理と最終 artifact の照合に成功すると、既存の Native 経路が TM に commit し、出力を公開します。
 
+## 翻訳CLIで使う
+
+ローカルの `translate` と `localize` にファイルを明示します。無指定なら用語集・辞書とも空です。自動取得や外部APIへの送信はありません。両方を併用できますが、同じ箇所で規則が衝突した場合は処理を止めます。
+
+- `--glossary FILE` は利用条件と出典を手元で確認し、採用する規則だけを入れた [glossary-v1 の配列](../tools/acceptance/testdata/representative-protected-v1.json)です。上限は256 KiB・4,096件。`source` に一致する範囲を `match` の `literal` または `word` で選びます。`mode` が `prefer` なら訳語 `target` を提示し、`mandatory` なら訳語を提示して復元後にも必須とします。`protect` は `target` を省き、該当原文を保護して戻します。
+- `--dictionary FILE --dictionary-decisions FILE` には[中立辞書](../internal/cli/testdata/dictionary-v1.json)と[ローカルの判断](../internal/cli/testdata/decisions-v1.json)を必ず対で渡します。判断ファイルは `schema` が `yakuori.dictionary-decisions/v1` で、`dictionary_sha256` に辞書ファイル全体のSHA-256（小文字16進64桁）を記録します。`decisions` には辞書の各IDにつき1回だけ `id` と `review` を入れます。上限は2 MiB・4,096件です。出典・許諾・確認状態を満たさない行は採用できません。
+- 判断は `{"decision":"reject"}` か `{"decision":"accept"}` です。用語の採用には `mode`・`match` も必要です。採用時だけ `target` で訳を上書きできます。保護する語は実効訳語を空にします。原本変更時には再照合してから判断を保存し直してください。ハッシュの更新だけで採否を引き継がないでください。
+- 不正なJSON、空のリスト、非通常ファイル、採否の重複・過不足、版違い、必須用語の欠落では公開しません。参照止まり・場面等の不一致は件数を標準エラー出力に示します。辞書の訳には選択済みの場面が必須です。[対応する文脈](context-pack-v1.md#翻訳時の明示指定)が使えないPLaMoでは、場面指定がない用語と保護を利用できます。
+- 用語集全体の正規形は翻訳プロファイルに、辞書から実際に使う訳と追加規則はunitごとの識別に入ります。未使用の参照や棄却は訳を変えません。モデルには一致した提示用語だけを渡します。TMの候補も現行の保護・必須語で検証します。`--review-template` と `--reviewed` で同じ条件を使い、確定した辞書訳と異なる外部訳は取り込めません。
+
+選択済みのローカルモデルで、リポジトリ直下から次の合成例を試せます。`input.txt` の作成先には空の作業ディレクトリを使います。
+
+```sh
+set -eu
+umask 077
+work=$(mktemp -d)
+printf '%s' 'Carry the signal lantern to the night watch.' > "$work/input.txt"
+./yakuori translate --game qa144example --artifact dialogue \
+  --source-language en --target-language ja --backend cpu \
+  --dictionary internal/cli/testdata/dictionary-v1.json \
+  --dictionary-decisions internal/cli/testdata/decisions-v1.json "$work/input.txt"
+./yakuori translate --game qa144example --artifact dialogue \
+  --source-language en --target-language ja --backend cpu \
+  --glossary tools/acceptance/testdata/representative-terms-v1.json "$work/input.txt"
+```
+
 ## 実行例
 
 [自作の辞書](../internal/dictionary/testdata/neutral-v1.json)を取り込む[実行可能な Go の例](../internal/dictionary/example_test.go)と、同一原文の宿と門の訳を別々に公開する [Native テスト](../internal/localize/native_dictionary_linux_test.go)を同梱しています。Native テストには Linux の非 root ユーザーと、ext4 または Btrfs 上の書込み可能な `TMPDIR` が必要です。

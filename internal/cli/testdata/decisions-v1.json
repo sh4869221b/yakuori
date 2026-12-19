@@ -1,0 +1,8 @@
+{
+  "schema": "yakuori.dictionary-decisions/v1",
+  "dictionary_sha256": "8c0df2ca56222e2fccec7e789d782bc4a3a37ef62754a61dd58b053ba38d30f0",
+  "decisions": [
+    {"id":"term-0","review":{"decision":"accept","mode":"mandatory","match":"word"}},
+    {"id":"term-1","review":{"decision":"accept","mode":"mandatory","match":"word"}}
+  ]
+}

@@ -49,6 +49,8 @@ CLI・XDG namespaceは`yakuori`。旧Kotobaのコード・設定・TM・registry
 
 ### レビュー済み訳の取り込み
 
+ローカル翻訳では `--glossary FILE` で採用済み用語を、`--dictionary FILE --dictionary-decisions FILE` で[出典と採否を管理する中立辞書](docs/neutral-dictionary-v1.md#翻訳cliで使う)を指定できます。用語の提示・必須化・保護と、場面を照合した既存訳の利用に対応します。
+
 `localize --review-template` で原文と有効な翻訳条件に対応する雛形を作れます。確認者を人またはAIとして記録し、全候補を `--reviewed FILE` で検証してから新規公開します。[取り込み手順と失敗時の扱い](docs/reviewed-translations.md)を参照してください。
 
 ### 任意のOpenAI API backendの指定方法

@@ -549,6 +549,18 @@ exit, then waits a finite time for query recovery; unconfirmed cleanup remains
 unknown. A separate helper exits immediately after supervision returns, and
 the parent test verifies that the TERM-ignoring query no longer exists.
 
+### Pinned terminology comparisons
+
+Run a separate measurement for each condition in a new evidence directory with fresh TM, then reuse that TM only within the same condition. Keep the same commit, model, criteria, fixture set, game, artifact, backend and device. The runner accepts these optional pairs of arguments for the authored examples in `tools/acceptance/testdata`.
+
+| Condition | `--glossary` file (relative to that directory) | `--glossary-sha256` |
+| --- | --- | --- |
+| Baseline | omit both flags | |
+| Two mandatory terms | `representative-terms-v1.json` | `92d0b35a2ff2a2381b992696a0e5f6b06bb27fdbcdddcf5f847304b933589635` |
+| Same terms plus one protected span | `representative-protected-v1.json` | `88d015bd65042e2b3729896c123233aa453bab3f12bad97667a1d0e22d74ddd2` |
+
+Pass the full file path. The worker checks the bytes consumed by the translation CLI against the expected digest before opening the model. A run with a missing pin, changed file or conflicting rule cannot pass. Preserve each run's glossary digest and effective profile alongside the source and output identities. A matching digest or successful publication does not establish semantic quality. Do not import reviewed translations as model output.
+
 ## Human review sheets
 
 The criteria file must match the run and sheet: use `criteria-v3.json` for
