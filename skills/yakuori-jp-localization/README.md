@@ -66,6 +66,8 @@ python3 -B scripts/demo.py run --translated run/translated.json
 
 `sample` と `run` は既存ディレクトリを再利用しません。補助検査はゲーム固有の構文、意味品質、フォント、画面表示を保証しません。各IDで原文と出力を読み、対象ゲームでの確認範囲も別に報告します。モデル別の実測範囲は[PLaMoの記録](https://github.com/sh4869221b/yakuori/blob/main/docs/plamo3.md)を参照してください。
 
+1,495バイトを超える元JSONや出力には、[複数バッチの手順](references/generic-json.md)を参照してください。同じTSVサンプルを2分割する[実行例](https://github.com/sh4869221b/yakuori/blob/main/docs/batch-plan.md)もあります。`demo.py` は同梱TSV専用です。
+
 ## 出典と権利
 
 ゲームの調査・抽出・表示検証と配布の考え方は [higesho/jp-localization-skill](https://github.com/higesho/jp-localization-skill/tree/fbf7b3f4c28c12b8203755998f3becb8197afcf8)（[CC0 1.0](https://github.com/higesho/jp-localization-skill/blob/fbf7b3f4c28c12b8203755998f3becb8197afcf8/LICENSE)）を参考にしました。本スキルはYakuoriの[MITライセンス](https://github.com/sh4869221b/yakuori/blob/main/LICENSE)に従います。再配布時は著作権表示と許諾文を保持してください。実ゲームのデータ、第三者訳文、モデルやバイナリを含みません。

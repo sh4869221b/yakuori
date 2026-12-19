@@ -36,7 +36,7 @@ func (w *stageWriter) Write(b []byte) (int, error) {
 // Stage calls callbacks synchronously; they must not retain or share the
 // writer/reader. The write descriptor is closed before check sees the stage.
 func (r *Run) Stage(ctx context.Context, produce func(io.Writer) error, check func(io.Reader) error) (err error) {
-	if r == nil || r.closed || r.runDir == nil || r.stageAttempted || r.publishAttempted {
+	if r == nil || r.closed || (r.runDir == nil && !r.reserved) || r.stageAttempted || r.publishAttempted {
 		return ErrInvalidStage
 	}
 	r.stageAttempted = true
@@ -45,6 +45,16 @@ func (r *Run) Stage(ctx context.Context, produce func(io.Writer) error, check fu
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if r.reserved {
+		// The producer may have held this reservation for many batches.
+		// Detect a changed source or a new destination before creating the stage.
+		if err = errors.Join(verifyPath(r.source), verifyPath(r.output)); err != nil {
+			return err
+		}
+		if err = r.prepareStage(ctx); err != nil {
+			return err
+		}
 	}
 	r.stage = leaf{parent: r.runDir, name: "stage", path: filepath.Join(r.runDir.path, "stage")}
 	fd, err := unix.Openat(int(r.runDir.file.Fd()), r.stage.name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)

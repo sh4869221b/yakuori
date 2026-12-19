@@ -13,6 +13,8 @@ MAX_UNITS = 76
 MAX_STRING = 980
 MAX_SOURCE = 1036
 MAX_SPANS = 64
+PLAN_BYTES = 256 * 1024
+PLAN_UNITS = 4096
 
 
 class Invalid(ValueError):
@@ -36,15 +38,15 @@ def reject_constant(_):
     raise Invalid("non-standard JSON constant")
 
 
-def read_document(path):
+def read_document(path, *, max_bytes=MAX_BYTES, batch=False):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     with open(path, "rb", opener=lambda p, _: os.open(p, flags)) as stream:
         require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "expected regular file")
-        raw = stream.read(MAX_BYTES + 1)
-    require(len(raw) <= MAX_BYTES, "artifact exceeds 1495-byte default limit")
+        raw = stream.read(max_bytes + 1)
+    require(len(raw) <= max_bytes, f"artifact exceeds {max_bytes}-byte limit")
     data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                       parse_constant=reject_constant)
-    validate(data)
+    validate(data, batch=batch)
     return data, len(raw)
 
 
@@ -119,7 +121,7 @@ def spans_check(spans, source):
                 "protected literal has undeclared occurrences")
 
 
-def validate(doc):
+def validate(doc, *, batch=False):
     fields(doc, ("schema", "version", "source_language", "target_language", "scope", "units"))
     require(doc["schema"] == "yakuori.generic-json" and type(doc["version"]) is int
             and doc["version"] == 1, "unexpected schema or version")
@@ -129,7 +131,8 @@ def validate(doc):
     for v in doc["scope"].values():
         string(v, True)
     units = doc["units"]
-    require(type(units) is list and 1 <= len(units) <= MAX_UNITS, "invalid unit count")
+    limit = PLAN_UNITS if batch else MAX_UNITS
+    require(type(units) is list and 1 <= len(units) <= limit, "invalid unit count")
     require(depth(doc) <= 5, "JSON container depth exceeds five")
     ids = set()
     total = 0
@@ -148,7 +151,8 @@ def validate(doc):
                 string(v, True)
         if "protection" in u:
             spans_check(u["protection"], raw)
-    require(total <= MAX_SOURCE, "total source bytes exceed 1036")
+    source_limit = PLAN_BYTES if batch else MAX_SOURCE
+    require(total <= source_limit, f"total source bytes exceed {source_limit}")
 
 
 def without_translation(unit):
@@ -194,14 +198,22 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     pre = sub.add_parser("preflight")
     pre.add_argument("input")
-    cmp = sub.add_parser("compare")
-    cmp.add_argument("input")
-    cmp.add_argument("output")
+    for mode in ("compare", "compare-batch"):
+        cmp = sub.add_parser(mode)
+        cmp.add_argument("input")
+        cmp.add_argument("output")
     args = parser.parse_args()
     try:
-        src, size = read_document(args.input)
-        if args.mode == "compare":
-            dst, dst_size = read_document(args.output)
+        batch = args.mode == "compare-batch"
+        src, size = read_document(args.input, max_bytes=PLAN_BYTES if batch else MAX_BYTES,
+                                  batch=batch)
+        if args.mode != "preflight":
+            if batch:
+                require(all("translation" not in u for u in src["units"]),
+                        "batch source must be untranslated")
+            # The CLI also checks the tighter limit based on the actual plan.
+            cap = MAX_BYTES * len(src["units"]) if batch else MAX_BYTES
+            dst, dst_size = read_document(args.output, max_bytes=cap, batch=batch)
             compare(src, dst)
             print(f"OK structural comparison, {len(src['units'])} units, {size} -> {dst_size} bytes")
         else:

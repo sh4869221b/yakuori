@@ -132,6 +132,44 @@ class CheckTests(unittest.TestCase):
             self.call("preflight", link, ok=False)
             self.call("preflight", tmp, ok=False)
 
+    def test_batch_comparison_limits(self):
+        doc = json.loads(SRC.read_bytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "src", Path(tmp) / "dst"
+            for n in (4096, 4097):
+                doc["units"] = [{"id": str(i), "source": "Go"} for i in range(n)]
+                src.write_bytes(json.dumps(doc).encode())
+                for unit in doc["units"]:
+                    unit["translation"] = "進む"
+                dst.write_bytes(json.dumps(doc, ensure_ascii=False).encode())
+                self.call("compare-batch", src, dst, ok=n == 4096)
+                self.call("compare", src, dst, ok=False)
+                self.call("preflight", src, ok=False)
+
+    def test_batch_comparison_byte_bounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "file"
+            for n in (262144, 262145):
+                path.write_bytes(SRC.read_bytes().ljust(n))
+                self.call("compare-batch", path, DST, ok=n == 262144)
+            for n in (2 * 1495, 2 * 1495 + 1):
+                path.write_bytes(DST.read_bytes().ljust(n))
+                self.call("compare-batch", SRC, path, ok=n == 2 * 1495)
+
+    def test_batch_comparison_requires_unchanged_source_and_protection(self):
+        self.call("compare-batch", SRC, DST)
+        self.call("compare-batch", DST, DST, ok=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out"
+            for mutate in (lambda units: units.reverse(),
+                           lambda units: units[0]["context"].update(scene="other"),
+                           lambda units: units[1].update(translation="タグ欠落"),
+                           lambda units: units[0].update(translation="")):
+                doc = json.loads(DST.read_bytes())
+                mutate(doc["units"])
+                path.write_bytes(json.dumps(doc).encode())
+                self.call("compare-batch", SRC, path, ok=False)
+
     def test_demo(self):
         demo = CHECK.with_name("demo.py")
         def run(*args, ok=True):

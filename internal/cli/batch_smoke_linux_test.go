@@ -3,7 +3,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,8 +22,8 @@ import (
 )
 
 type batchCounters struct {
-	calls, prompt, output int
-	load                  time.Duration
+	calls, prompt, output, loads int
+	load                         time.Duration
 }
 
 type countedEngine struct {
@@ -79,7 +81,8 @@ func TestBatchSmoke(t *testing.T) {
 				}
 				t.Logf("peak_rss_kib=%d", usage.Maxrss)
 			}
-			if size == 4096 {
+			joined := os.Getenv("YAKUORI_BATCH_RUN") == "1"
+			if size == 4096 && (!joined || os.Getenv("YAKUORI_BATCH_FULL") != "1") {
 				peak()
 				return
 			}
@@ -111,19 +114,68 @@ func TestBatchSmoke(t *testing.T) {
 			if err = registry.Use(ctx, "plamo3-08b"); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("model=%s backend=cpu", entry.SHA256)
+
+			backend := "cpu"
+			if joined && os.Getenv("YAKUORI_BATCH_BACKEND") != "" {
+				backend = os.Getenv("YAKUORI_BATCH_BACKEND")
+			}
+			t.Logf("model=%s backend=%s", entry.SHA256, backend)
+			var first []byte
+
 			for _, phase := range []string{"fresh", "reuse"} {
 				var counts batchCounters
 				open := func(ctx context.Context, be string) (string, inference.Engine, error) {
 					start := time.Now()
 					id, model, err := registry.OpenSelected(ctx, be)
 					counts.load += time.Since(start)
+					counts.loads++
 					if err != nil {
 						return "", nil, err
 					}
 					return id, countedEngine{model, model.(requestFactory), &counts}, nil
 				}
+				if joined {
+					src := filepath.Join(root, "input.json")
+					if err := os.WriteFile(src, data, 0600); err != nil {
+						t.Fatal(err)
+					}
+					out := filepath.Join(root, phase+".json")
+					args := []string{"batch", "run", "--output", out, "--work-dir", filepath.Join(root, phase), "--backend", backend, src}
+					var diag bytes.Buffer
+					begin := time.Now()
+					code := runWithTranslationOpener(ctx, args, io.Discard, &diag, func() (config.Paths, error) { return paths, nil }, nil, open)
+					elapsed := time.Since(begin)
+					if code != ExitOK || counts.loads != 1 || phase == "fresh" && counts.calls != size || phase == "reuse" && counts.calls != 0 {
+						t.Fatalf("batch exit=%d loads=%d calls=%d %s", code, counts.loads, counts.calls, diag.String())
+					}
+					raw, err := os.ReadFile(out)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var all struct{ Units []row }
+					if err = json.Unmarshal(raw, &all); err != nil || len(all.Units) != len(rows) {
+						t.Fatal("invalid combined output")
+					}
+					for i, u := range all.Units {
+						if u.ID != rows[i].ID || u.Source != rows[i].Source || u.Translation == "" {
+							t.Fatal("changed unit")
+						}
+					}
+					if phase == "fresh" {
+						first = raw
+					} else if !bytes.Equal(raw, first) {
+						t.Fatal("different bytes on reuse")
+					}
+					ordered, err := json.Marshal(all.Units)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("ordered=%x", sha256.Sum256(ordered))
+					t.Logf("%s bytes=%d prompt/output_tokens=%d/%d calls=%d loads=%d load=%v elapsed=%v sha256=%x", phase, len(raw), counts.prompt, counts.output, counts.calls, counts.loads, counts.load, elapsed, sha256.Sum256(raw))
+					continue
+				}
 				inputBytes, outputBytes, sourceBytes, targetBytes, maxTarget := 0, 0, 0, 0, 0
+				var observedRows []row
 				begin := time.Now()
 				for _, b := range plan.Batches {
 					src := filepath.Join(root, fmt.Sprintf("%s-%d.json", phase, b.Number))
@@ -147,6 +199,7 @@ func TestBatchSmoke(t *testing.T) {
 					if err := json.Unmarshal(out, &observed); err != nil {
 						t.Fatal(err)
 					}
+					observedRows = append(observedRows, observed.Units...)
 					for _, e := range observed.Units {
 						if e.Translation == "" {
 							t.Fatal("missing translation")
@@ -158,6 +211,11 @@ func TestBatchSmoke(t *testing.T) {
 					outputBytes += len(out)
 					sourceBytes += b.SourceBytes
 				}
+				ordered, err := json.Marshal(observedRows)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("ordered=%x", sha256.Sum256(ordered))
 				t.Logf("%s input/output=%d/%d text=%d/%d longest=%d prompt/output_tokens=%d/%d calls=%d load=%v elapsed=%v",
 					phase, inputBytes, outputBytes, sourceBytes, targetBytes, maxTarget,
 					counts.prompt, counts.output, counts.calls, counts.load, time.Since(begin))
