@@ -348,3 +348,7 @@ SQLite hit revalidation, repair, parent-only staging, commit/publication failure
 and explicit reruns are covered by `internal/localize/tm_test.go` and
 `tm_linux_test.go`. The [current storage record](sqlite-feasibility.md#current-core-tm-integration-16)
 describes their persistent-filesystem measurements and limits.
+
+## 外部レビュー済み訳
+
+[外部レビュー票](reviewed-translations.md)の取り込み時にのみ、unit profileの末尾に `external_review` を追加します。スキーマ、確認者種別、確認者、出所、利用条件名、権限、採用状態、採用訳の順に記録します。通常のキーと辞書だけの既存キーのバイト列は維持します。

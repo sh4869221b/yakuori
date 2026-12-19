@@ -47,6 +47,10 @@ CLI・XDG namespaceは`yakuori`。旧Kotobaのコード・設定・TM・registry
 
 `translate` と `localize` の `--context-pack FILE` でローカルの対応ChatMLモデルに[検証済みの文脈](docs/context-pack-v1.md#翻訳時の明示指定)を渡せます。指定しなければ従来と同じ経路です。PLaMoのPFMLや外部APIには渡せません。話者・場面・直前の原文は個別の明示指定が必要です。
 
+### レビュー済み訳の取り込み
+
+`localize --review-template` で原文と有効な翻訳条件に対応する雛形を作れます。確認者を人またはAIとして記録し、全候補を `--reviewed FILE` で検証してから新規公開します。[取り込み手順と失敗時の扱い](docs/reviewed-translations.md)を参照してください。
+
 ### 任意のOpenAI API backendの指定方法
 
 OpenAI API を使う場合は `--backend openai` と日付付きモデル snapshot を `--openai-model` で明示し、環境変数 `OPENAI_API_KEY` を設定します。実行時には原文を含むリクエストが OpenAI に送信され、API 利用料金が発生し得ます。入力トークン数は Responses API の計数 endpoint で確認し、生成結果の usage と一致しない場合は失敗します。レスポンスの保存は無効にし、モデルの sampling は provider 既定値です。snapshot 名は翻訳メモリの識別に含まれます。実 API との通信は未検証です。

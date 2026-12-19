@@ -117,8 +117,12 @@ func (c *Catalog) Select(q Query) (Selection, error) {
 }
 
 func eligible(entry Entry) bool {
-	return entry.Confirmation == Confirmed && entry.License.Permission == Allowed &&
-		nonblank(entry.Provenance) && nonblank(entry.License.Name)
+	return entry.Confirmation == Confirmed && entry.License.AllowsUse(entry.Provenance)
+}
+
+// AllowsUse checks the explicit permission and attribution required for a local candidate.
+func (l License) AllowsUse(provenance string) bool {
+	return l.Permission == Allowed && nonblank(provenance) && nonblank(l.Name)
 }
 
 func exactTranslation(entry Entry, q Query) bool {

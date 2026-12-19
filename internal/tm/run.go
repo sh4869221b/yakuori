@@ -55,6 +55,17 @@ func (s *Store) BeginRun(session unit.Session, profile validate.Profile, scope S
 // BeginRunWithContext uses the context of each unit's planned requests for its
 // lookup and commit key. Accepted translations still bind to the import profile.
 func (s *Store) BeginRunWithContext(session unit.Session, profile validate.Profile, scope Scope, contexts map[unit.UnitID]identity.UnitContext) (*Run, error) {
+	keys, err := ExactKeys(session, profile, scope, contexts)
+	if err != nil {
+		return nil, err
+	}
+	scope.Keys = slices.Clone(scope.Keys)
+	return &Run{store: s, session: session, profile: profile, scope: scope, keys: keys, observed: make(map[unit.UnitID]observation)}, nil
+}
+
+// ExactKeys derives the same complete per-unit keys for preflight and for a
+// live run. It does not open storage or authorize a translation.
+func ExactKeys(session unit.Session, profile validate.Profile, scope Scope, contexts map[unit.UnitID]identity.UnitContext) (map[unit.UnitID]identity.ExactKey, error) {
 	if err := session.Check(); err != nil {
 		return nil, err
 	}
@@ -65,7 +76,6 @@ func (s *Store) BeginRunWithContext(session unit.Session, profile validate.Profi
 	if scope.GameNamespace == "" || scope.ArtifactNamespace == "" {
 		return nil, ErrInvalidScope
 	}
-	scope.Keys = slices.Clone(scope.Keys)
 	relations := make(map[unit.UnitID][][]byte)
 	for _, relation := range scope.Keys {
 		if _, err := session.Unit(relation.UnitID); err != nil {
@@ -73,7 +83,7 @@ func (s *Store) BeginRunWithContext(session unit.Session, profile validate.Profi
 		}
 		relations[relation.UnitID] = append(relations[relation.UnitID], []byte(relation.Key))
 	}
-	run := &Run{store: s, session: session, profile: profile, scope: scope, keys: make(map[unit.UnitID]identity.ExactKey), observed: make(map[unit.UnitID]observation)}
+	keys := make(map[unit.UnitID]identity.ExactKey)
 	for _, u := range session.Units() {
 		source, err := unit.NewSourceIdentity(session, u.ID(), scope.GameNamespace, scope.ArtifactNamespace, relations[u.ID()])
 		if err != nil {
@@ -83,9 +93,9 @@ func (s *Store) BeginRunWithContext(session unit.Session, profile validate.Profi
 		if err != nil {
 			return nil, err
 		}
-		run.keys[u.ID()] = key
+		keys[u.ID()] = key
 	}
-	return run, nil
+	return keys, nil
 }
 
 func (r *Run) Lookup(ctx context.Context, id unit.UnitID) (string, bool, error) {

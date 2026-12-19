@@ -64,6 +64,17 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 	if err != nil {
 		return result, &localize.Error{Phase: "context", Err: err}
 	}
+	if command.reviewedPath != "" {
+		bounded := limits
+		bounded.ArtifactBytes = localize.ReviewFileBytes
+		raw, err := readTranslationInput(command.reviewedPath, bounded)
+		if err == nil {
+			selection.Reviewed, err = localize.ReadReviewedTranslations(raw)
+		}
+		if err != nil {
+			return result, &localize.Error{Phase: "review", Err: err}
+		}
+	}
 	id, engine, err := open(ctx, command.backend)
 	if err != nil {
 		return result, &localize.Error{Phase: "model", Err: err}
@@ -121,6 +132,21 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 		details.Profile = profile.Digest()
 		details.Policy = request.Policy()
 	}
+	core := localize.NewCore(localize.NewGlossaryInferenceEngine(engine, build))
+	if command.reviewTemplate {
+		raw, err := readBoundedInput(command.options.Source, limits)
+		if err != nil {
+			return result, &localize.Error{Phase: "input", Err: err}
+		}
+		data, err := core.ReviewTemplate(ctx, raw, adapter, profile, command.scope, selection)
+		if err == nil {
+			err = publishPrivateDocument(ctx, command.options.Output, data, ".review-template-*")
+		}
+		if err != nil {
+			return result, &localize.Error{Phase: "review_template", Err: err}
+		}
+		return result, nil
+	}
 	path := config.ResolveStoragePaths(paths).TMFile
 	var store *tm.Store
 	_, statErr := os.Lstat(path)
@@ -145,7 +171,6 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 			err = errors.Join(err, &localize.Error{Phase: "close", Err: closeErr})
 		}
 	}()
-	core := localize.NewCore(localize.NewGlossaryInferenceEngine(engine, build))
 	if observation != nil {
 		core = core.WithAcceptanceObservation(observation)
 	}
@@ -160,6 +185,14 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 }
 
 func readTranslationInput(path string, limits config.Limits) (raw []byte, err error) {
+	raw, err = readBoundedInput(path, limits)
+	if err == nil && !utf8.Valid(raw) {
+		return nil, errTranslationInput
+	}
+	return raw, err
+}
+
+func readBoundedInput(path string, limits config.Limits) (raw []byte, err error) {
 	// O_NONBLOCK prevents a swapped FIFO from blocking between pathname lookup and fstat.
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
@@ -179,9 +212,6 @@ func readTranslationInput(path string, limits config.Limits) (raw []byte, err er
 	}
 	if err := limits.CheckArtifactBytes(len(raw)); err != nil {
 		return nil, err
-	}
-	if !utf8.Valid(raw) {
-		return nil, errTranslationInput
 	}
 	return raw, nil
 }
