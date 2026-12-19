@@ -2,9 +2,11 @@
 
 ゲームのID・tag・placeholder・binary構造を保持するローカライズ基盤です。標準ビルドはPure Goです。翻訳CLIは全文 `text-v1`、[Generic JSON v1](docs/generic-json-v1.md)、[Witcher 3 `.w3strings` Adapter](docs/w3strings-adapter.md)によるversion162 en/jp入力・日本語出力のbinary形式を扱います。
 
+Codexでゲーム別の調査、無翻訳の往復、抽出、翻訳後の照合と再構築を進めるには、[公式日本語化スキルの導入と合成例](skills/yakuori-jp-localization/README.md)を参照してください。
+
 ## 状態
 
-#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/ROCm/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate の 0.8B・2B・8B・31B は独自の推論実装で扱います。対応形式と実測条件は[PLaMo 3 の導入手順](docs/plamo3.md)に記載しています。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の人手評価はv1後の作業です。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
+#2のGo基盤に加え、Linux向けの安全な公開・復旧（#9/#10）、全件生成・保護復元・最終artifact検証・一括TM commitを行うCore、明示的にCPU/CUDA/WebGPU/ROCm/OpenAIを選べるinference Engineを実装しています。`translate` と `localize --format text` は選択済みローカルmodel、canonical profile、SQLite TM、既存Coreへ接続されています。text Adapterは入力全体を1 unitとして扱い、同じsource/profileの完全一致候補も現在の検証を通します。`localize --format w3strings` も同じ選択済みmodel・canonical profile・SQLite TM・Core・公開処理へ接続され、同一原文の再実行では検証済みTM候補を再利用します。PLaMo 3 Translate の 0.8B・2B・8B・31B は独自の推論実装で扱います。対応形式と実測条件は[PLaMo 3 の導入手順](docs/plamo3.md)に記載しています。従来のRTX 4070によるW3の実GPU記録と、現主機RX 9070 XTの受入れ基準は[受入れ資料](docs/evidence/acceptance/README.md)を参照してください。実MOD訳の意味品質はv1の構造検証とは別に評価します。releaseはまだありません。CUDAはLinux amd64向けのoptional build tagと実行時のNVIDIA driverが必要です。ローカルEngineは同じmodel snapshotのtokenizer/templateでrequestを一度構築し、固定greedy policyと正確なtoken countを使います。取消し時は生成をdrainしてからEngineをCloseします。[CPU wrapperの再現方法と制限](docs/cpu-inference-spike.md#production-wrapper-12)と[CUDA wrapperの実測と制限](docs/cuda-inference-spike.md#current-52-product-wrapper-result-2026-10-10)を参照してください。
 
 - [実装計画とissue index](https://github.com/sh4869221b/yakuori/issues/1)
 - [PLaMo 3 Translateの導入・実モデル検証](docs/plamo3.md)（Built with PLaMo）
@@ -22,7 +24,7 @@
 - 最終staged artifact検証 → 短いTM commit → 安全なpublish。既存outputは既定拒否、明示時のみ置換
 - 同一pathでは原文backupをrenameして保持。2 rename全体は非atomicで、backup上書きや復旧先の他fileの自動置換は禁止
 - 通常I/O失敗とプロセス停止からの安全な復旧を対象とし、電源断耐性はv1の正式保証外
-- ローカルbackendでの翻訳処理はoffline。取得は明示的な `models pull`（GGUF限定、絶対HTTPS URL、期待size・SHA-256・digest出所指定）と、指定されたローカルfileまたはPLaMo 3 checkpoint directoryを読む `models import` の2経路のみ。自動取得・更新や既存IDの上書きは行わない。取得元・期待値・digest出所の意味と取得履歴・失敗・取消し・残骸の扱いは「ローカルmodelの登録」を参照。MVP完了には実GPUで翻訳したMODの独立読み取りと明示CPU回帰が必要。代表訳の人手評価はv1後の [#87](https://github.com/sh4869221b/yakuori/issues/87) で扱います
+- ローカルbackendでの翻訳処理はoffline。取得は明示的な `models pull`（GGUF限定、絶対HTTPS URL、期待size・SHA-256・digest出所指定）と、指定されたローカルfileまたはPLaMo 3 checkpoint directoryを読む `models import` の2経路のみ。自動取得・更新や既存IDの上書きは行わない。取得元・期待値・digest出所の意味と取得履歴・失敗・取消し・残骸の扱いは「ローカルmodelの登録」を参照。MVP完了には実GPUで翻訳したMODの独立読み取りと明示CPU回帰が必要。代表訳はAstra 6.3が原文と出力を照合し、AI評価と過去の人手評価を区別します。結果はv1後の [#87](https://github.com/sh4869221b/yakuori/issues/87) で扱います
 
 CLI・XDG namespaceは`yakuori`。旧Kotobaのコード・設定・TM・registryを暗黙移行しません。single binaryはmodel本体やGPU driverの内包を意味しません。
 
