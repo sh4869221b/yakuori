@@ -662,10 +662,11 @@ class ObserverTests(unittest.TestCase):
             pid = os.fork()
             if pid == 0:
                 os.setsid()
+                with open("{self.root}/escape.pid", "w") as handle:
+                    handle.write(str(os.getpid()))
+                with open("{fifo}", "w") as handle:
+                    handle.write("ready\\n")
                 os.execvp("/bin/sh", ["/bin/sh", "{holder}"])
-            open("{self.root}/escape.pid", "w").write(str(pid))
-            with open("{fifo}", "w") as handle:
-                handle.write("ready\\n")
             os.waitpid(pid, 0)
             """))
         prefix = self.prefix("escape")
@@ -674,6 +675,8 @@ class ObserverTests(unittest.TestCase):
         observer = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.await_ready(fifo)
         escapee = int((self.root / "escape.pid").read_text())
+        tracer = self.traced_by(escapee, observer)
+        self.assertEqual(os.getsid(escapee), escapee, "the child must already be in its own session")
         self.assertNotIn(self.process_state(escapee), (None, "Z"), "the escaping descendant must be alive before the timeout")
         self.assertEqual(observer.wait(timeout=20), 4)
         self.assertIn(self.process_state(escapee), (None, "Z"), "the escaping descendant survived the timeout")
@@ -681,7 +684,10 @@ class ObserverTests(unittest.TestCase):
         evidence = self.evidence(prefix)
         self.assertEqual(evidence["status"], "timeout")
         self.assertEqual(evidence["descendants_after_exit"], [])
-        self.assertIn(escapee, evidence["descendants_stopped"])
+        # Killing this run's tracer first also kills its tracees via
+        # --kill-on-exit. Only explicit signals appear in descendants_stopped.
+        self.assertIn(self.process_state(tracer), (None, "Z"), "the tracer survived the timeout")
+        self.assertTrue({escapee, tracer}.intersection(evidence["descendants_stopped"]), evidence)
 
     def test_reparented_daemon_descendant_is_stopped_on_timeout(self):
         fifo = self.ready_fifo()
