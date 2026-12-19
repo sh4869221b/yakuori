@@ -106,6 +106,32 @@ class CheckTests(unittest.TestCase):
                                                   {"id": "b", "source": "x" * 57}]))
         self.change(SRC, lambda d: d.update(units=[{"id": "a", "source": "x" * 981}]))
 
+    def test_duplicate_text_distinct_ids_and_empty(self):
+        doc = json.loads(SRC.read_bytes())
+        doc["units"] = [{"id": key, "source": "Open"} for key in ("verb", "state")]
+        doc["units"].append({"id": "empty", "source": ""})
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "in", Path(tmp) / "out"
+            src.write_text(json.dumps(doc), encoding="utf-8")
+            for unit, text in zip(doc["units"], ["開く", "営業中", ""]):
+                unit["translation"] = text
+            dst.write_text(json.dumps(doc), encoding="utf-8")
+            self.call("compare", src, dst)
+            doc["units"][-1]["translation"] = "追加"
+            dst.write_text(json.dumps(doc), encoding="utf-8")
+            self.call("compare", src, dst, ok=False)
+
+    def test_output_boundary_and_non_regular_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "output"
+            for n in (1495, 1496):
+                target.write_bytes(DST.read_bytes().ljust(n))
+                self.call("compare", SRC, target, ok=n == 1495)
+            link = Path(tmp) / "input"
+            link.symlink_to(SRC)
+            self.call("preflight", link, ok=False)
+            self.call("preflight", tmp, ok=False)
+
     def test_demo(self):
         demo = CHECK.with_name("demo.py")
         def run(*args, ok=True):

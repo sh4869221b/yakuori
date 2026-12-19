@@ -57,8 +57,8 @@ description: Yakuoriを翻訳基盤としてPCゲームやゲームMODの英日�
 ### 3. Yakuoriで翻訳
 
 - `references/generic-json.md` に従って入力を生成し、原文のUTF-8バイト位置で保護範囲を指定する。バッチ分割が必要なら固定の分割計画、入力ハッシュ、全IDの対応を先に記録する。
-- 入力を `python3 scripts/check_generic.py preflight INPUT` で補助検査する。Yakuoriの正式な検証の代替ではない。
-- 既存出力を上書きしない別パスへ `yakuori localize` を実行する。終了コード・モデル情報・結果を記録する。各バッチは公開JSONと元入力の照合を行う。
+- Generic JSONの場合だけ、翻訳前に `python3 scripts/check_generic.py preflight INPUT`、出力後に `python3 scripts/check_generic.py compare INPUT OUTPUT` を実行する。W3StringsをJSONとして読まない。W3Stringsでは原版と出力を専用の独立readerで再読込みし、各ID、言語、件数と対象外の情報を照合する。
+- 既存出力を上書きしない別パスへ `yakuori localize` を実行する。終了コード・モデル情報・結果を記録する。各バッチで公開結果と元入力を照合する。
 - 同じ入力・モデル・名前空間・プロファイルでの再実行を基本とし、変更された入力の翻訳メモリ再利用を保証しない。失敗原因を調べずに分割・設定変更・再試行しない。
 - 全バッチの結果を集約し、重複・欠落・原文変更がないことを確認する。1件でも失敗したら集約後のMODを生成・公開しない。
 
