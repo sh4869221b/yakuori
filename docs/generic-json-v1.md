@@ -4,6 +4,7 @@
 
 - [JSON Schema（Draft 2020-12）](../internal/adapter/genericjson/schema-v1.json)
 - [最小サンプル](../internal/adapter/genericjson/testdata/minimal-v1.json)
+- [Wesnothの自作POを使った無翻訳往復、分割翻訳と独立読取りの調査](research/wesnoth-26.md)（製品CLIでのPO直接対応は含みません）
 
 `units` の各 `id` は、外部ツールが元レコードに割り当てた安定した文字列です。数値由来でも文字列にし、同じartifact内で一意にします。空の `source` は有効です。ID・原文の空白、改行、Unicode表現はデコード後そのまま使います。`translation` を渡した場合は入力artifactの一部として保持されます。翻訳結果の受理はCoreによる検証が必要です。
 
