@@ -73,6 +73,16 @@ func (doc jsonDocument) preservedMetadata() (map[string][]byte, error) {
 	return map[string][]byte{"source-document": raw}, nil
 }
 
+func compactJSON(v any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+}
+
 func (a *Adapter) Export(writer io.Writer, session unit.Session, profile validate.Profile, accepted []validate.AcceptedTranslation) (artifact.Manifest, error) {
 	if !a.session.SameImport(session) {
 		return artifact.Manifest{}, unit.ErrInvalidSession
@@ -100,13 +110,10 @@ func (a *Adapter) Export(writer io.Writer, session unit.Session, profile validat
 		doc.Units[i].Translation = &text
 	}
 
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(doc); err != nil {
+	raw, err := compactJSON(doc)
+	if err != nil {
 		return artifact.Manifest{}, err
 	}
-	raw := bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 	if err := a.limits.CheckArtifactBytes(len(raw)); err != nil {
 		return artifact.Manifest{}, err
 	}
