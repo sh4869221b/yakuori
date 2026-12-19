@@ -12,6 +12,7 @@ import (
 	textadapter "github.com/sh4869221b/yakuori/internal/adapter/text"
 	"github.com/sh4869221b/yakuori/internal/adapter/w3strings"
 	"github.com/sh4869221b/yakuori/internal/config"
+	"github.com/sh4869221b/yakuori/internal/contextresolve"
 	"github.com/sh4869221b/yakuori/internal/identity"
 	"github.com/sh4869221b/yakuori/internal/inference"
 	"github.com/sh4869221b/yakuori/internal/localize"
@@ -59,6 +60,10 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 		}
 		adapter = exchange
 	}
+	selection, err := command.contextOptions.load(command.options.Output)
+	if err != nil {
+		return result, &localize.Error{Phase: "context", Err: err}
+	}
 	id, engine, err := open(ctx, command.backend)
 	if err != nil {
 		return result, &localize.Error{Phase: "model", Err: err}
@@ -87,10 +92,22 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 	if err != nil {
 		return result, &localize.Error{Phase: "profile", Err: err}
 	}
-	build := func(ctx context.Context, _ unit.UnitID, text string) (inference.GenerationRequest, error) {
-		return factory.NewRequest(ctx, prompt.Input{SourceLanguage: command.sourceLanguage, TargetLanguage: command.targetLanguage, Text: text}, policy)
+	build := func(ctx context.Context, _ unit.UnitID, input localize.RequestInput) (inference.GenerationRequest, error) {
+		r, err := factory.NewRequest(ctx, prompt.Input{
+			SourceLanguage: command.sourceLanguage, TargetLanguage: command.targetLanguage,
+			Text: input.Text, Terms: input.Terms, ResolvedContext: input.ResolvedContext,
+		}, policy)
+		if err == nil && !input.ResolvedContext.Empty() && len(r.TokenIDs()) > selection.Budget.MaxTokens {
+			return inference.GenerationRequest{}, contextresolve.ErrTokenLimit
+		}
+		return r, err
 	}
-	request, err := build(ctx, unit.UnitID{}, "")
+	if selection.Pack != nil {
+		if err := bindTranslationContext(&selection, engine, info, policy, build); err != nil {
+			return result, &localize.Error{Phase: "context", Err: err}
+		}
+	}
+	request, err := build(ctx, unit.UnitID{}, localize.RequestInput{})
 	if err != nil {
 		return result, &localize.Error{Phase: "profile", Err: err}
 	}
@@ -128,18 +145,18 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 			err = errors.Join(err, &localize.Error{Phase: "close", Err: closeErr})
 		}
 	}()
-	core := localize.NewCore(localize.NewInferenceEngine(engine, build))
+	core := localize.NewCore(localize.NewGlossaryInferenceEngine(engine, build))
 	if observation != nil {
 		core = core.WithAcceptanceObservation(observation)
 	}
 	if command.action == "localize" {
-		return core.FileWithTM(ctx, command.options, adapter, profile, store, command.scope)
+		return core.FileWithTMContext(ctx, command.options, adapter, profile, store, command.scope, selection)
 	}
 	input, err := readTranslationInput(command.options.Source, limits)
 	if err != nil {
 		return result, &localize.Error{Phase: "input", Err: err}
 	}
-	return core.TextWithTM(ctx, input, adapter, profile, store, command.scope, stdout)
+	return core.TextWithTMContext(ctx, input, adapter, profile, store, command.scope, selection, stdout)
 }
 
 func readTranslationInput(path string, limits config.Limits) (raw []byte, err error) {

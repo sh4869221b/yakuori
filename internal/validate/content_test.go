@@ -131,3 +131,20 @@ func TestContentFiniteBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestContextEnvelope(t *testing.T) {
+	for _, v := range []string{
+		`{"source_language":"ja","target_language":"en","source":"訳"}`,
+		`{"context":[],"source_language":"ja","target_language":"ja","source":"訳","glossary":[]}`,
+		"Reference (JSON):\n" + `{"source_language":"en","target_language":"ja","context":[]}` + "\n\nSource:\n訳",
+	} {
+		if !contextEnvelope(v) {
+			t.Fatal("missed echoed reference")
+		}
+	}
+	for _, v := range []string{"訳文", `{"source":"訳"}`, `{"context":"訳"}`} {
+		if contextEnvelope(v) {
+			t.Fatal("ordinary content was identified as a reference")
+		}
+	}
+}

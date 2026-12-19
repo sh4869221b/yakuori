@@ -140,6 +140,12 @@ func reportPipeline(stderr io.Writer, result localize.Result, err error) int {
 	var failure *localize.Error
 	if errors.As(err, &failure) {
 		message = failure.Error()
+		if errors.Is(err, errUnconfirmed) {
+			message += ": context pack contains unconfirmed records"
+		}
+		if errors.Is(err, errUnsupportedContext) {
+			message += ": selected model does not support translation context"
+		}
 	}
 	message += fmt.Sprintf("; TMCommitted=%t", result.TMCommitted)
 	if result.Publication.State != "" {
@@ -160,6 +166,7 @@ func reportPipeline(stderr io.Writer, result localize.Result, err error) int {
 type translationCommand struct {
 	action, format, sourceLanguage, targetLanguage, backend string
 	openaiModel                                             string
+	contextOptions                                          translationContext
 	scope                                                   tm.Scope
 	options                                                 publication.Options
 }
@@ -185,6 +192,7 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 	flags.StringVar(&command.targetLanguage, "target-language", "", "required target language")
 	flags.StringVar(&command.scope.GameNamespace, "game", "", "required game namespace")
 	flags.StringVar(&command.scope.ArtifactNamespace, "artifact", "", "required artifact namespace")
+	command.contextOptions.flags(flags)
 	flags.StringVar(&command.backend, "backend", "cpu", "cpu, cuda, webgpu, rocm or openai")
 	flags.StringVar(&command.openaiModel, "openai-model", "", "pinned OpenAI model snapshot (required for openai)")
 	if action == "localize" {
@@ -218,6 +226,9 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 		command.sourceLanguage == "" || command.targetLanguage == "" ||
 		command.scope.GameNamespace == "" || command.scope.ArtifactNamespace == "" ||
 		!isLocalBackend(command.backend) && command.backend != "openai" || (command.backend == "openai") != (command.openaiModel != "") {
+		return command, "", errInvalidLocalizeArguments
+	}
+	if !command.contextOptions.valid(command.backend) {
 		return command, "", errInvalidLocalizeArguments
 	}
 	if action == "localize" && command.format != "text" && command.format != "generic-json" && command.format != "w3strings" {
