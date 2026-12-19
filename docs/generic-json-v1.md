@@ -19,6 +19,8 @@
 
 ## 入出力上限
 
+複数の分割を計画する `batch plan` の入力範囲と各分割の見積もりは[分割契約](batch-plan.md)を参照してください。単一の `localize` の制限は以下のとおりです。
+
 `genericjson.New` に有効な `config.Limits` を渡します。表の値は `config.DefaultLimits()` を使った場合の値です。全条件が同時に適用されます。
 
 | 対象 | 上限 | 最小サンプルの実測値 |

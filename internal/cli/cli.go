@@ -35,6 +35,7 @@ Commands:
   doctor     Diagnose storage; --check-model loads the selected model
   models     Import, pull, select, or verify a local model
   context    Build, validate, or approve a local Context Pack
+  batch      Plan bounded Generic JSON batches
   translate  Translate a UTF-8 text file to stdout
   localize   Translate a UTF-8 text, Generic JSON v1, or binary W3 strings file
 
@@ -73,6 +74,9 @@ func runWithTranslationExecutor(ctx context.Context, args []string, stdout, stde
 	}
 	if args[0] == "models" || args[0] == "doctor" {
 		return runStorage(ctx, args, stdout, stderr, resolve)
+	}
+	if args[0] == "batch" {
+		return runBatch(ctx, args[1:], stdout, stderr)
 	}
 	if args[0] == "context" {
 		return runContext(ctx, args[1:], stdout, stderr, resolve, open)
