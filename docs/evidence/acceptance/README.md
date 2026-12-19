@@ -296,17 +296,15 @@ translation. The runner does not approve
 criteria, download a model or retry a failed generation.
 
 Use PLaMo 3 Translate 0.8B (`plamo3-08b`) for new real-model verification.
-Linux/amd64 CPU int4 inference and TM reuse have been verified. GPU inference
-on CUDA and WebGPU, W3 publication and measured acceptance with this bundle
-remain unverified. If model availability, the required environment or a
-missing capability prevents a required GPU run, record it as `not_run` with
-the reason. Record a failed attempt as `fail`. The fixture checker and
-model-free runner checks can still run. The published GPU results apply to
-the fixed Index model and the conditions of each run.
+The [December 19 run](plamo-08b-webgpu-2026-12-19.md) covers Q4_K_M,
+explicit CPU, AMD WebGPU, W3 publication and independent reads. Keep other
+weight formats, the older Index results and other backends separate. Record
+unavailable conditions as `not_run` with a reason and failed attempts as
+`fail`. Model-free checks do not require a GPU.
 See the [PLaMo registration and CPU reproduction steps](../../plamo3.md).
 
 To reproduce a recorded GGUF run, register and select its pinned GGUF with
-the normal `yakuori models` commands. Build the runner with Go 1.27.3 and the
+the normal `yakuori models` commands. Build the runner with the recorded Go version and the
 recorded GPU build tag. The oracle build needs
 Rust/Cargo and its locked dependencies already available locally. The runner uses
 `cargo build --locked --offline` in a fresh private target directory; the GPL
@@ -399,8 +397,8 @@ warm resident model. Neither mode flushes the OS page cache.
 The [2026-11-22 RX 9070 XT run](amd-webgpu-run-2026-11-22.md) records the
 results for the pinned Index model and three approved fixtures.
 
-For a current comparison, build the Linux/amd64 runner and select the pinned
-Index GGUF. The existing `webgpu` selector uses Vulkan directly. Use the same
+For the [PLaMo comparison](plamo-08b-webgpu-2026-12-19.md), build the
+Linux/amd64 runner and select the pinned 0.8B Q4_K_M GGUF. The existing `webgpu` selector uses Vulkan directly. Use the same
 ICD for the CLI and the runner, with a single visible AMD discrete GPU.
 The RX 9070 XT host uses PCI address `0000:03:00.0`. See the
 [AMD prerequisites](../../../README.md#amd-gpuでの実行).

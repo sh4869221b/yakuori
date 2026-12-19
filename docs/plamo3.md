@@ -321,6 +321,10 @@ The CUDA build requires `-tags cuda` and an NVIDIA driver. CUDA compilation and
 driver-unavailable behavior were checked here. Real CUDA execution remains
 unverified.
 
+The [0.8B Q4_K_M W3 measurements](evidence/acceptance/plamo-08b-webgpu-2026-12-19.md)
+cover three separate glossary conditions on AMD Vulkan and a direct CPU
+regression with the same 56 entries. The hardware and model pins are in the report.
+
 The Vulkan W3 run with 0.8B BF16 and the separate Index-Translate-2B
 Q4_K_M regression each passed all 56 units in the three approved fixtures,
 including separate TM reuse and independent file reads. These checks
