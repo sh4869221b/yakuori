@@ -13,6 +13,7 @@ import (
 	"github.com/sh4869221b/yakuori/internal/adapter/w3strings"
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/contextresolve"
+	"github.com/sh4869221b/yakuori/internal/glossary"
 	"github.com/sh4869221b/yakuori/internal/inference"
 	"github.com/sh4869221b/yakuori/internal/localize"
 	"github.com/sh4869221b/yakuori/internal/prompt"
@@ -88,10 +89,6 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 			err = errors.Join(err, &localize.Error{Phase: "close", Err: closeErr})
 		}
 	}()
-	factory, ok := engine.(requestFactory)
-	if !ok {
-		return result, &localize.Error{Phase: "profile", Err: errRequestFactory}
-	}
 	info, err := engine.Info(ctx)
 	if err != nil {
 		return result, &localize.Error{Phase: "profile", Err: err}
@@ -103,40 +100,10 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 			return result, &localize.Error{Phase: "profile", Err: errors.New("acceptance model or backend mismatch")}
 		}
 	}
-	policy, err := inference.NewGenerationPolicy(inference.PolicySchemaV1, limits.MaxOutputTokens, limits.RequestTimeout)
+	core, profile, err := command.prepareCore(ctx, id, engine, info, &selection, terms, details)
 	if err != nil {
-		return result, &localize.Error{Phase: "profile", Err: err}
+		return result, err
 	}
-	build := func(ctx context.Context, _ unit.UnitID, input localize.RequestInput) (inference.GenerationRequest, error) {
-		r, err := factory.NewRequest(ctx, prompt.Input{
-			SourceLanguage: command.sourceLanguage, TargetLanguage: command.targetLanguage,
-			Text: input.Text, Terms: input.Terms, ResolvedContext: input.ResolvedContext,
-		}, policy)
-		if err == nil && !input.ResolvedContext.Empty() && len(r.TokenIDs()) > selection.Budget.MaxTokens {
-			return inference.GenerationRequest{}, contextresolve.ErrTokenLimit
-		}
-		return r, err
-	}
-	if selection.Pack != nil {
-		if err := bindTranslationContext(&selection, engine, info, policy, build); err != nil {
-			return result, &localize.Error{Phase: "context", Err: err}
-		}
-	}
-	request, err := build(ctx, unit.UnitID{}, localize.RequestInput{})
-	if err != nil {
-		return result, &localize.Error{Phase: "profile", Err: err}
-	}
-	profile, err := localize.NewCanonicalInferenceProfile(info, request, localize.InferenceProfileInput{
-		ModelID: id, Glossary: validate.GlossaryInput(terms), Limits: limits,
-	})
-	if err != nil {
-		return result, &localize.Error{Phase: "profile", Err: err}
-	}
-	if details != nil {
-		details.Profile = profile.Digest()
-		details.Policy = request.Policy()
-	}
-	core := localize.NewCore(localize.NewGlossaryInferenceEngine(engine, build))
 	if command.reviewTemplate {
 		raw, err := readBoundedInput(command.options.Source, limits)
 		if err != nil {
@@ -151,19 +118,7 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 		}
 		return result, nil
 	}
-	path := config.ResolveStoragePaths(paths).TMFile
-	var store *tm.Store
-	_, statErr := os.Lstat(path)
-	switch {
-	case errors.Is(statErr, os.ErrNotExist):
-		if err = os.MkdirAll(filepath.Dir(path), 0700); err == nil {
-			store, err = tm.Create(ctx, path, limits)
-		}
-	case statErr != nil:
-		err = statErr
-	default:
-		store, err = tm.Open(ctx, path, limits)
-	}
+	store, err := openTranslationTM(ctx, paths, true)
 	if err != nil {
 		return result, &localize.Error{Phase: "tm_open", Err: err}
 	}
@@ -218,4 +173,68 @@ func readBoundedInput(path string, limits config.Limits) (raw []byte, err error)
 		return nil, err
 	}
 	return raw, nil
+}
+
+// prepareCore is shared by one-shot translations and a complete batch run.
+// The caller owns the engine, store and the immutable terminology snapshot.
+func (command translationCommand) prepareCore(ctx context.Context, id string, engine inference.Engine, info inference.ModelInfo, selection *localize.ContextPackOptions, terms glossary.Glossary, details *AcceptanceDetails) (localize.Core, validate.Profile, error) {
+	limits := config.DefaultLimits()
+	factory, ok := engine.(requestFactory)
+	if !ok {
+		return localize.Core{}, validate.Profile{}, &localize.Error{Phase: "profile", Err: errRequestFactory}
+	}
+	policy, err := inference.NewGenerationPolicy(inference.PolicySchemaV1, limits.MaxOutputTokens, limits.RequestTimeout)
+	if err != nil {
+		return localize.Core{}, validate.Profile{}, &localize.Error{Phase: "profile", Err: err}
+	}
+	build := func(ctx context.Context, _ unit.UnitID, input localize.RequestInput) (inference.GenerationRequest, error) {
+		r, err := factory.NewRequest(ctx, prompt.Input{
+			SourceLanguage: command.sourceLanguage, TargetLanguage: command.targetLanguage,
+			Text: input.Text, Terms: input.Terms, ResolvedContext: input.ResolvedContext,
+		}, policy)
+		if err == nil && !input.ResolvedContext.Empty() && len(r.TokenIDs()) > selection.Budget.MaxTokens {
+			return inference.GenerationRequest{}, contextresolve.ErrTokenLimit
+		}
+		return r, err
+	}
+	if selection.Pack != nil {
+		if err := bindTranslationContext(selection, engine, info, policy, build); err != nil {
+			return localize.Core{}, validate.Profile{}, &localize.Error{Phase: "context", Err: err}
+		}
+	}
+	request, err := build(ctx, unit.UnitID{}, localize.RequestInput{})
+	if err != nil {
+		return localize.Core{}, validate.Profile{}, &localize.Error{Phase: "profile", Err: err}
+	}
+	profile, err := localize.NewCanonicalInferenceProfile(info, request, localize.InferenceProfileInput{
+		ModelID: id, Glossary: validate.GlossaryInput(terms), Limits: limits,
+	})
+	if err != nil {
+		return localize.Core{}, validate.Profile{}, &localize.Error{Phase: "profile", Err: err}
+	}
+	if details != nil {
+		details.Profile = profile.Digest()
+		details.Policy = request.Policy()
+	}
+	core := localize.NewCore(localize.NewGlossaryInferenceEngine(engine, build))
+	return core, profile, nil
+}
+
+func openTranslationTM(ctx context.Context, paths config.Paths, create bool) (*tm.Store, error) {
+	limits := config.DefaultLimits()
+	var err error
+	path := config.ResolveStoragePaths(paths).TMFile
+	var store *tm.Store
+	_, statErr := os.Lstat(path)
+	switch {
+	case create && errors.Is(statErr, os.ErrNotExist):
+		if err = os.MkdirAll(filepath.Dir(path), 0700); err == nil {
+			store, err = tm.Create(ctx, path, limits)
+		}
+	case statErr != nil:
+		err = statErr
+	default:
+		store, err = tm.Open(ctx, path, limits)
+	}
+	return store, err
 }

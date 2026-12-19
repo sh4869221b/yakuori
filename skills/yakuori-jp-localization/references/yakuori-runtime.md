@@ -51,9 +51,9 @@ yakuori localize --format text --source-language en --target-language ja \
 
 ## 既定上限と運用
 
-Generic JSONは入出力ともに1,495 UTF-8 bytes、76 units、各可変文字列980 bytes、原文合計1,036 bytes、JSON深さ5、保護spanは1 unitあたり64。出力のエスケープ・訳文追加も上限対象。W3Stringsも基準の既定artifact上限は1,495 bytes。textの原文上限は980 bytes。実モデルの出力枠は別に2048 tokens、context候補4096 tokens。単位の異なる制限を混同しない。
+単一のGeneric JSONと各分割は入出力ともに1,495 UTF-8 bytes、76 units、各可変文字列980 bytes、原文合計1,036 bytes、JSON深さ5、保護spanは1 unitあたり64。出力のエスケープ・訳文追加も上限対象。W3Stringsも基準の既定artifact上限は1,495 bytes。textの原文上限は980 bytes。実モデルの出力枠は別に2048 tokens、context候補4096 tokens。単位の異なる制限を混同しない。
 
-入力が通っても出力が上限超過することがある。大きいゲームでの本格利用前に、現行CLIの設定可能範囲を確認し、小分割で運用できない場合は本体の制限改善を別タスクとする。サイズ制限を無効化する変更を勝手に加えない。
+[複数バッチ](generic-json.md)の `batch run` は未翻訳の元JSONを256 KiB・4,096件まで受け付け、結合した出力を1,495 bytes × 実分割数までに制限する。各分割では入力が通っても出力が上限超過することがある。大きいゲームでの本格利用前に、現行CLIの設定可能範囲を確認し、小分割で運用できない場合は本体の制限改善を別タスクとする。サイズ制限を無効化する変更を勝手に加えない。
 
 ## 失敗時
 

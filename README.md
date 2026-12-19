@@ -63,7 +63,7 @@ OpenAI API を使う場合は `--backend openai` と日付付きモデル snapsh
 
 ## Generic JSON翻訳
 
-大きな未翻訳入力は [分割計画](docs/batch-plan.md) を `yakuori batch plan SOURCE` で確認できます。計画ではモデルも翻訳メモリも開きません。
+大きな未翻訳入力は `yakuori batch plan SOURCE` で分割を確認できます。計画ではモデルも翻訳メモリも開きません。最大256 KiB・4,096件の入力を [`batch run` で順次翻訳](docs/batch-plan.md)し、全件の照合後に一つのJSONとして公開できます。中断した場合は `batch verify` で記録を照合し、`batch resume` で続けます。TMは各分割で確定します。
 
 `localize --format generic-json` は外部ツールが抽出した [Generic JSON v1](docs/generic-json-v1.md) を翻訳します。CLIで指定する原文言語、訳文言語、game・artifact namespaceは入力JSONと完全に一致させます。
 

@@ -19,7 +19,7 @@
 
 ## 入出力上限
 
-複数の分割を計画する `batch plan` の入力範囲と各分割の見積もりは[分割契約](batch-plan.md)を参照してください。単一の `localize` の制限は以下のとおりです。
+未翻訳入力の分割と全件照合には [`batch plan` と `batch run`](batch-plan.md) を使えます。元ファイルは最大256 KiB・4,096件、統合JSONは1,495バイト × 実分割数が上限です。各分割は個別にTMを確定し、後続で失敗してもその確定行を残します。単一の `localize` と各分割の制限は以下のとおりです。
 
 `genericjson.New` に有効な `config.Limits` を渡します。表の値は `config.DefaultLimits()` を使った場合の値です。全条件が同時に適用されます。
 

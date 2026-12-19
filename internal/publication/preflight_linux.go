@@ -27,6 +27,7 @@ type Run struct {
 	runID            string
 	closed           bool
 	stage            leaf
+	reserved         bool
 	stageAttempted   bool
 	validated        bool
 	syncStage        func(*os.File) error
@@ -57,7 +58,34 @@ func prepare(ctx context.Context, options Options, rename renameFunc) (*Run, err
 	return prepareWithLimits(ctx, options, rename, config.DefaultLimits())
 }
 
-func prepareWithLimits(ctx context.Context, options Options, rename renameFunc, limits config.Limits) (_ *Run, err error) {
+func prepareWithLimits(ctx context.Context, options Options, rename renameFunc, limits config.Limits) (*Run, error) {
+	r, err := lockAndObserve(ctx, options, rename, limits)
+	if err != nil {
+		return nil, err
+	}
+	if err = r.prepareStage(ctx); err != nil {
+		return nil, errors.Join(err, r.Close())
+	}
+	return r, nil
+}
+
+// ReserveCreate locks and checks a new destination and retains the source
+// snapshot. A long-running producer may stop before staging. Defer creation
+// of its private publication directory until Stage to leave no recordless
+// directory in the destination when only private batches were attempted.
+func ReserveCreate(ctx context.Context, source, output string, limits config.Limits) (*Run, error) {
+	if err := limits.Check(); err != nil {
+		return nil, err
+	}
+	r, err := lockAndObserve(ctx, Options{Source: source, Output: output, Mode: Create}, unix.Renameat2, limits)
+	if err != nil {
+		return nil, err
+	}
+	r.reserved = true
+	return r, nil
+}
+
+func lockAndObserve(ctx context.Context, options Options, rename renameFunc, limits config.Limits) (_ *Run, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -126,16 +154,17 @@ func prepareWithLimits(ctx context.Context, options Options, rename renameFunc, 
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = r.createRunDirectory(); err != nil {
-		return nil, err
-	}
-	if err = checkCapability(r.runDir.file, rename); err != nil {
-		return nil, fmt.Errorf("destination capability: %w: %w", ErrCapability, err)
-	}
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
 	return r, nil
+}
+
+func (r *Run) prepareStage(ctx context.Context) error {
+	if err := r.createRunDirectory(); err != nil {
+		return err
+	}
+	if err := checkCapability(r.runDir.file, r.rename); err != nil {
+		return fmt.Errorf("destination capability: %w: %w", ErrCapability, err)
+	}
+	return ctx.Err()
 }
 
 func (r *Run) lockDirectories() error {
