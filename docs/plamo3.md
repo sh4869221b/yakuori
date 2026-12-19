@@ -48,9 +48,8 @@ On a Radeon RX 9070 XT with a Ryzen 7 9700X (CachyOS Linux/amd64,
 Go 1.27.5, ROCm 10.2, HIP 7.17), the v3 kernels reduced warm
 English-to-Japanese generation time by 38.4% on the long 0.8B example
 and 31.6% on 2B. Most of the improvement came after the first prediction.
-On the long 0.8B input, time to the first
-token increased by 0.4 ms. Both models used Q4_K_M GGUF with FP32
-accumulation and KV storage.
+On the long 0.8B input, time to the first token increased by 0.4 ms.
+Both models used Q4_K_M GGUF with FP32 accumulation and KV storage.
 
 | Model | Input / output tokens | v2 p50 / p95 (ms) | v3 p50 / p95 (ms) | First token p50, v2 → v3 (ms) | Decode p50, v2 → v3 (tokens/s) |
 |---|---:|---:|---:|---:|---:|
@@ -70,6 +69,11 @@ tokenization, translation memory and publication. Decode rate counts the
 intervals between the first and last output tokens. Both versions returned
 identical token sequences and text on these inputs and an 83-token
 Japanese-to-English example.
+
+These timings measure the inference engine. The 266-token prompt contains
+1,504 source bytes, exceeding the [980-byte input limit for a single
+`text-v1` file](foundation.md#current-cli--error-contract). The separate CLI
+check used two files split at a sentence boundary.
 
 The `decode-long` benchmark uses 256 fixed input IDs and measures 256 greedy
 steps after the first prediction, with no stop IDs. We ran three sets of
