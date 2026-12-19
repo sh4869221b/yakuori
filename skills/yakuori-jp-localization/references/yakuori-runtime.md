@@ -16,7 +16,7 @@ CLIは登録・選択済みのローカルモデルを使う。実際に選ん�
 | 経路 | 条件 |
 | --- | --- |
 | `cpu` | 標準ビルドの既定。PLaMo 3 Translate 0.8BのBF16 checkpointからのint4、GGUF Q4_K_Mの試験実績がある |
-| `webgpu` | Linux/amd64、`-tags gpu`、AMD Vulkan。RX 9070 XTのPLaMo動作確認と、[独立したW3実機受入れ](https://github.com/sh4869221b/yakuori/issues/146)を区別する |
+| `webgpu` | Linux/amd64、`-tags gpu`、AMD Vulkan。RX 9070 XTの[0.8B Q4_K_M によるW3実測](https://github.com/sh4869221b/yakuori/blob/main/docs/evidence/acceptance/plamo-08b-webgpu-2026-12-19.md)は3条件で実施。旧Indexの結果や意味品質と区別する |
 | `rocm` | Linux/amd64、`-tags rocm`、HIP・HIPRTCと単一の可視GPU。RX 9070 XTの実測条件は[PLaMoの記録](https://github.com/sh4869221b/yakuori/blob/main/docs/plamo3.md)を参照 |
 | `cuda` | Linux/amd64、`-tags cuda`、対応するNVIDIAドライバー |
 | `openai` | 外部への送信と料金が発生し得る。明示指定、素材の送信許諾、固定モデルを満たす場合に限る |
