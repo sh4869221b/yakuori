@@ -35,9 +35,8 @@ func TestResidentForwardSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	const chunk = 6
-	var ids [2*chunk + 3]int
-	d, err := New(ctx, w, len(ids))
+	const maxTokens = 2*Batch + 3
+	d, err := New(ctx, w, maxTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,13 +49,16 @@ func TestResidentForwardSplit(t *testing.T) {
 		}
 		return logits
 	}
-	for seq := range 2 {
+	// Cross 64 keys (the first staged loads) and 256 keys (a second
+	// softmax tile), then reuse the short and long graphs with fresh IDs.
+	for seq, chunk := range []int{6, 31, Batch - 1, Batch, 6, Batch} {
+		ids := make([]int, 2*chunk+3)
 		for i := range ids {
 			ids[i] = (1000 + seq + 17*i) % w.Config.Vocab
 		}
-		want := slices.Clone(forward(ids[:], 0))
+		want := slices.Clone(forward(ids, 0))
 		best := slices.Index(want, slices.Max(want))
-		if got, err := d.ForwardToken(ctx, ids[:], 0); err != nil || got != best {
+		if got, err := d.ForwardToken(ctx, ids, 0); err != nil || got != best {
 			t.Fatalf("sequence %d: GPU token=%d, want %d, err=%v", seq, got, best, err)
 		}
 		forward(ids[:chunk], 0)

@@ -16,11 +16,12 @@ import (
 
 const Batch = 128
 
-// These tile dimensions match project_prefill in kernels.hip.
+// Match the projection tiles and decode workgroup size in kernels.hip.
 const (
-	projectWidth = 32
-	tileRows     = 4
-	tileTokens   = 16
+	projectWidth  = 32
+	tileRows      = 4
+	tileTokens    = 16
+	decodeThreads = 1024
 )
 
 // Each shape is captured once. No prompt data or KV state is part of the key.
@@ -139,7 +140,7 @@ func (h *driver) init(code []byte) error {
 		return err
 	}
 	h.choices += uint64(unsafe.Offsetof(exchange{}.choices))
-	names := append(resident.Kernels[:], "select_token", "project_prefill", "residual_norm",
+	names := append(resident.Kernels[:], "select_token", "project_prefill", "residual_norm", "attend_decode",
 		"delta_prepare", "delta_scan", "delta_norm")
 	for _, name := range names {
 		var f handle
@@ -179,6 +180,11 @@ func (h *driver) Launch(_ context.Context, name string, x, y, z int, args []resi
 	}
 	if name == "select_token" {
 		params = append(params, unsafe.Pointer(&h.choices))
+	} else if name == "attend" && y == 1 {
+		// With a single query there are only as many blocks as heads.
+		// Use extra waves to score more cached keys in parallel.
+		name = "attend_decode"
+		threads = decodeThreads
 	} else if name == "project" {
 		// A single wave projects one row in decode or a tile in prefill.
 		threads = projectWidth

@@ -42,6 +42,62 @@ For higher precision on this card, choose a smaller model.
 
 ### Vulkan and ROCm
 
+#### Sustained generation on ROCm v3
+
+On a Radeon RX 9070 XT with a Ryzen 7 9700X (CachyOS Linux/amd64,
+Go 1.27.5, ROCm 10.2, HIP 7.17), the v3 kernels reduced warm
+English-to-Japanese generation time by 38.6% on the long 0.8B example
+and 31.6% on 2B. Most of the improvement came after the first prediction.
+On the 26-token 0.8B prompt, time to the first token went from
+5.70 to 5.85 ms. Both models used Q4_K_M GGUF with FP32 accumulation
+and KV storage.
+
+| Model | Input / output tokens | v2 p50 / p95 (ms) | v3 p50 / p95 (ms) | First token p50, v2 → v3 (ms) | Decode p50, v2 → v3 (tokens/s) |
+|---|---:|---:|---:|---:|---:|
+| 0.8B | 26 / 7 | 19.05 / 22.63 | 16.46 / 19.21 | 5.70 → 5.85 | 522.5 → 658.3 |
+| 0.8B | 117 / 128 | 263.91 / 264.64 | 187.46 / 187.62 | 14.69 → 14.32 | 513.8 → 739.3 |
+| 0.8B | 266 / 287 | 708.23 / 710.22 | 435.19 / 435.49 | 35.01 → 33.81 | 426.5 → 715.1 |
+| 2B | 26 / 7 | 48.69 / 55.92 | 40.46 / 46.92 | 15.87 → 15.39 | 212.2 → 278.4 |
+| 2B | 117 / 124 | 682.05 / 683.28 | 508.89 / 509.79 | 64.13 → 63.06 | 200.7 → 278.2 |
+| 2B | 266 / 294 | 1787.82 / 1791.15 | 1222.57 / 1223.15 | 143.78 → 139.94 | 178.8 → 271.6 |
+
+The comparison ran v2 (`86eb7f1`), v3, then v2 again. Each run measured
+20 fresh generations per input after two warmups. The v2 columns pool the
+two baseline runs. p95 uses nearest rank. Each generation started at
+position zero with the same prompt IDs, stop IDs and 512-token limit.
+Timing covered prefill through detokenization and excluded loading, prompt
+tokenization, translation memory and publication. Decode rate counts the
+intervals between the first and last output tokens. Both versions returned
+identical token sequences and text on these inputs and an 83-token
+Japanese-to-English example.
+
+Short runs are sensitive to GPU warmup. In a separate comparison with
+42 warmups and 100 measured generations per run, median time on the
+26-token input went from 16.44 to 14.16 ms on 0.8B and from 48.76 to
+40.54 ms on 2B.
+
+These timings measure the inference engine. The 266-token prompt contains
+1,504 source bytes, exceeding the [980-byte input limit for a single
+`text-v1` file](foundation.md#current-cli--error-contract). The separate CLI
+check used two files split at a sentence boundary.
+
+The `decode-long` benchmark uses 256 fixed input IDs and measures 256 greedy
+steps after the first prediction, with no stop IDs. We ran three sets of
+three iterations. Median throughput rose from 430.7 to 718.8 tokens/s on
+0.8B and from 180.9 to 272.9 tokens/s on 2B. Set `YAKUORI_PLAMO_MODEL` to
+each GGUF in turn.
+
+```sh
+CGO_ENABLED=0 GOTOOLCHAIN=local go test -tags rocm ./internal/inference/native/rocm \
+  -run '^$' -bench '^BenchmarkResidentForward$/^decode-long$' -benchtime=3x -count=3
+```
+
+The `yakuori/rocm-v3` pin gives the updated kernels a distinct translation
+profile. The prefill chunk remains 128 tokens. Existing v2 translation
+memory entries stay under their original profile.
+
+#### Earlier 0.8B comparison with ROCm v2
+
 The optimized ROCm engine cut warm generation time by 48–49% on a Radeon
 RX 9070 XT (Ryzen 7 9700X, Linux/amd64, Go 1.27.5, HIP 7.17). The Vulkan
 driver was RADV GFX1201, which reported a non-conformant test build. All
@@ -69,8 +125,9 @@ Uncached HIPRTC compilation can add startup time.
 
 #### Input processing and decoding
 
-Each fixed-ID forward pass starts at position zero and reads all logits
-back to the host. Numbers are medians of three 20-iteration averages.
+Each fixed-ID forward pass in the v2 comparison starts at position zero
+and reads all logits back to the host. Numbers are medians of three
+20-iteration averages.
 
 | Model | Input tokens | Original ROCm | Vulkan | Optimized ROCm |
 |---|---:|---:|---:|---:|
@@ -97,14 +154,14 @@ The original benchmark did not include this case or the 512-token input.
 ROCm records HIP graphs for batches of up to 128 tokens. It reuses commands
 while supplying the current token IDs and position on each submission.
 Greedy generation transfers per-workgroup winners instead of all logits.
-The `yakuori/rocm-v2` pin and new prefill chunk distinguish the updated
-translation profile from the previous ROCm profile.
+The `yakuori/rocm-v2` pin and 128-token prefill chunk distinguished this
+translation profile from the original ROCm profile.
 
 For each model format, both backends returned the same text on the English
 and Japanese meeting examples. After 131 fixed input IDs, the maximum absolute
 difference across 107,520 logits was below 0.000053 for both formats. These
 observations do not establish equivalence on arbitrary inputs or translation
-quality. The measurements above apply only to the two 0.8B formats.
+quality. This earlier comparison covered only the two 0.8B formats.
 
 #### Reproduce the comparison
 
