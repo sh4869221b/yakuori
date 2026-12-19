@@ -18,7 +18,7 @@ The original Issue #85 decision and v3 criteria are preserved in
 memory revision establishes a v1 acceptance or translation-quality result.
 The checker reads local originals and reports readiness; it does not translate
 or judge quality. #86 and #99 track the original CUDA run and measurements.
-#87 tracks post-v1 human review.
+[#87](https://github.com/sh4869221b/yakuori/issues/87) tracks post-v1 [AI semantic review](#ai-semantic-review) as of 2026-12-19.
 
 The [2026-11-03 shared GPU run](gpu-run-2026-11-03.md) records the first
 approved fixture measurement and its remaining acceptance limits.
@@ -558,6 +558,73 @@ Run a separate measurement for each condition in a new evidence directory with f
 | Same terms plus one protected span | `representative-protected-v1.json` | `88d015bd65042e2b3729896c123233aa453bab3f12bad97667a1d0e22d74ddd2` |
 
 Pass the full file path. The worker checks the bytes consumed by the translation CLI against the expected digest before opening the model. A run with a missing pin, changed file or conflicting rule cannot pass. Preserve each run's glossary digest and effective profile alongside the source and output identities. A matching digest or successful publication does not establish semantic quality. Do not import reviewed translations as model output.
+
+## AI semantic review
+
+For [#87](https://github.com/sh4869221b/yakuori/issues/87) the evaluator is Astra 6.3.
+It reads the permitted originals and each actual published translation directly.
+No user sign-off is required for the quality decision. Keep the [human criteria](#approved-human-quality-criteria),
+original sheets and previous failures, holds and unreviewed rows as historical records.
+The four substantive rules and coverage requirements still apply. The AI record
+and totals are separate from human review, structural checks and performance.
+See the [2026-12-19 comparison and limitations](astra-2026-12-19.md).
+
+### Private workflow
+
+Use one complete measured GPU run per condition. Keep each run directory, glossary
+and sheet private. Set `PRIVATE` to a new local directory outside the checkout
+and `RUN` to the path to that condition's `run.json`.
+
+```sh
+umask 077
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -o "$PRIVATE/review" ./tools/acceptance/cmd/review
+set -- --manifest docs/evidence/acceptance/fixtures.json \
+  --criteria docs/evidence/acceptance/criteria-amd.json \
+  --root "$PWD" --run "$RUN" --sheet "$PRIVATE/condition.ai.json"
+"$PRIVATE/review" generate-ai "$@"
+# Record the actual evaluation privately before summarizing.
+"$PRIVATE/review" summarize-ai "$@"
+```
+
+- `generate-ai` creates one `0600` file exclusively. It checks the run and
+  measured worker identities, actual backend and activity, fresh generation,
+  TM verification and independent reads, then reuses the human sheet's source,
+  category, ID and published output checks. The binding includes the run file's
+  exact SHA-256 and the digest of the decoded criteria serialized by Go.
+  Keep raw bytes and the same confirmed criteria. Each selected fixture needs
+  exactly one fresh publication. Reuse never contributes rows.
+- Use only authorized text. Do not send files to external translation or
+  scoring services. For comparisons, conceal condition labels, shuffle rows
+  and presentation order, link by fixture and unit ID, and freeze the first
+  judgments before revealing the order. Re-read boundary cases in reverse order.
+  Keep the pairing, judgments, disagreements and source of any contextual
+  evidence privately. Never combine favorable rows across runs.
+- In `yakuori.ai-review/v1` fill `evaluator` with `kind` set to `ai`,
+  the actual `name` and `version`, and an RFC 3339 `date`. Each row's
+  `assessment` is null until read. A recorded judgment needs `meaning`
+  (subject and action), `omission_addition`, `negation_condition_number`,
+  `terminology`, `readability`, `protection`, a specific `rationale`
+  and a `verdict`. Use `pass`, `fail`, `hold` or `na` per dimension.
+  Reserve `na` for inapplicable dimensions. Assess terminology only for
+  the named category. For empty source use `na` for meaning and check
+  protection and any added text. Read every nonempty row for meaning and
+  readability. Check tag counts, nesting and placeholders directly.
+- Use `fail` if any applicable dimension fails, `hold` for remaining
+  uncertainty, otherwise `pass`. Fill `reversed` in the same form if a
+  second reading took place. Disagreement on any dimension counts as a
+  hold unless either reading fails. A revised rationale alone is allowed.
+- `summarize-ai` regenerates the immutable fields and rejects a different
+  run, altered bindings or text, missing rows, unknown or duplicate members,
+  and inconsistent decisions. A hold or unreviewed row keeps the overall
+  result incomplete even with failures. `reviewed` counts pass plus fail.
+  The summary contains counts by material and category, a run digest and
+  reversal counts. Category membership can overlap and leaves some UI units
+  unclassified. Report the total for each comparison independently. Record
+  failed runs without usable outputs separately as unavailable.
+- These commands neither judge text nor call any model. They verify the supplied
+  record and cannot authenticate the evaluator. The private assessment is
+  separate from [importing reviewed translations](../../reviewed-translations.md)
+  and is never a source of TM rows.
 
 ## Human review sheets
 
