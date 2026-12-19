@@ -9,7 +9,7 @@ import (
 	"github.com/sh4869221b/yakuori/internal/inference/native/rocm"
 )
 
-const rocmBackendPin = "yakuori/rocm-v2"
+const rocmBackendPin = "yakuori/rocm-v3"
 
 func (m *decoderModel) loadROCm(ctx context.Context, w *model.Weights) error {
 	d, err := rocm.New(ctx, w, m.info.residentCap)

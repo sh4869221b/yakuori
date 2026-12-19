@@ -149,9 +149,8 @@ func BenchmarkResidentForward(b *testing.B, newDevice func(*model.Weights, int) 
 	}
 	// Time only the continuation. With no stop IDs, both backends run the
 	// same number of generation steps after the first prompt prediction.
-	b.Run("decode", func(b *testing.B) {
-		const steps = 32
-		prompt := make([]int, 128)
+	decode := func(b *testing.B, promptLen, steps int) {
+		prompt := make([]int, promptLen)
 		for i := range prompt {
 			prompt[i] = i + 1
 		}
@@ -172,5 +171,7 @@ func BenchmarkResidentForward(b *testing.B, newDevice func(*model.Weights, int) 
 			}
 		}
 		b.ReportMetric(float64(b.N*steps)/b.Elapsed().Seconds(), "decode-tok/s")
-	})
+	}
+	b.Run("decode", func(b *testing.B) { decode(b, 128, 32) })
+	b.Run("decode-long", func(b *testing.B) { decode(b, 256, 256) })
 }

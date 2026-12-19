@@ -42,6 +42,52 @@ For higher precision on this card, choose a smaller model.
 
 ### Vulkan and ROCm
 
+#### Sustained generation on ROCm v3
+
+On a Radeon RX 9070 XT with a Ryzen 7 9700X (CachyOS Linux/amd64,
+Go 1.27.5, ROCm 10.2, HIP 7.17), the v3 kernels reduced warm
+English-to-Japanese generation time by 38.4% on the long 0.8B example
+and 31.6% on 2B. Most of the improvement came after the first prediction.
+On the long 0.8B input, time to the first
+token increased by 0.4 ms. Both models used Q4_K_M GGUF with FP32
+accumulation and KV storage.
+
+| Model | Input / output tokens | v2 p50 / p95 (ms) | v3 p50 / p95 (ms) | First token p50, v2 → v3 (ms) | Decode p50, v2 → v3 (tokens/s) |
+|---|---:|---:|---:|---:|---:|
+| 0.8B | 26 / 7 | 19.05 / 22.66 | 15.44 / 16.84 | 5.69 → 5.18 | 522.7 → 681.7 |
+| 0.8B | 117 / 128 | 264.14 / 264.73 | 187.79 / 188.03 | 14.74 → 14.65 | 513.5 → 739.3 |
+| 0.8B | 266 / 287 | 708.57 / 710.48 | 436.46 / 436.95 | 34.95 → 35.34 | 426.3 → 715.5 |
+| 2B | 26 / 7 | 48.77 / 55.74 | 40.72 / 46.86 | 15.90 → 15.64 | 212.0 → 278.4 |
+| 2B | 117 / 124 | 681.87 / 682.58 | 509.30 / 509.76 | 63.91 → 63.65 | 200.7 → 278.3 |
+| 2B | 266 / 294 | 1788.76 / 1791.10 | 1224.08 / 1225.00 | 143.76 → 142.05 | 178.7 → 271.7 |
+
+The comparison ran v2 (`86eb7f1`), v3, then v2 again. Each run measured
+20 fresh generations per input after two warmups. The v2 columns pool the
+two baseline runs. p95 uses nearest rank. Each generation started at
+position zero with the same prompt IDs, stop IDs and 512-token limit.
+Timing covered prefill through detokenization and excluded loading, prompt
+tokenization, translation memory and publication. Decode rate counts the
+intervals between the first and last output tokens. Both versions returned
+identical token sequences and text on these inputs and an 83-token
+Japanese-to-English example.
+
+The `decode-long` benchmark uses 256 fixed input IDs and measures 256 greedy
+steps after the first prediction, with no stop IDs. We ran three sets of
+three iterations. Median throughput rose from 430.7 to 716.9 tokens/s on
+0.8B and from 180.9 to 272.1 tokens/s on 2B. Set `YAKUORI_PLAMO_MODEL` to
+each GGUF in turn.
+
+```sh
+CGO_ENABLED=0 GOTOOLCHAIN=local go test -tags rocm ./internal/inference/native/rocm \
+  -run '^$' -bench '^BenchmarkResidentForward$/^decode-long$' -benchtime=3x -count=3
+```
+
+The `yakuori/rocm-v3` pin gives the updated kernels a distinct translation
+profile. The prefill chunk remains 128 tokens. Existing v2 translation
+memory entries stay under their original profile.
+
+#### Earlier 0.8B comparison with ROCm v2
+
 The optimized ROCm engine cut warm generation time by 48–49% on a Radeon
 RX 9070 XT (Ryzen 7 9700X, Linux/amd64, Go 1.27.5, HIP 7.17). The Vulkan
 driver was RADV GFX1201, which reported a non-conformant test build. All
@@ -69,8 +115,9 @@ Uncached HIPRTC compilation can add startup time.
 
 #### Input processing and decoding
 
-Each fixed-ID forward pass starts at position zero and reads all logits
-back to the host. Numbers are medians of three 20-iteration averages.
+Each fixed-ID forward pass in the v2 comparison starts at position zero
+and reads all logits back to the host. Numbers are medians of three
+20-iteration averages.
 
 | Model | Input tokens | Original ROCm | Vulkan | Optimized ROCm |
 |---|---:|---:|---:|---:|
@@ -97,14 +144,14 @@ The original benchmark did not include this case or the 512-token input.
 ROCm records HIP graphs for batches of up to 128 tokens. It reuses commands
 while supplying the current token IDs and position on each submission.
 Greedy generation transfers per-workgroup winners instead of all logits.
-The `yakuori/rocm-v2` pin and new prefill chunk distinguish the updated
-translation profile from the previous ROCm profile.
+The `yakuori/rocm-v2` pin and 128-token prefill chunk distinguished this
+translation profile from the original ROCm profile.
 
 For each model format, both backends returned the same text on the English
 and Japanese meeting examples. After 131 fixed input IDs, the maximum absolute
 difference across 107,520 logits was below 0.000053 for both formats. These
 observations do not establish equivalence on arbitrary inputs or translation
-quality. The measurements above apply only to the two 0.8B formats.
+quality. This earlier comparison covered only the two 0.8B formats.
 
 #### Reproduce the comparison
 
