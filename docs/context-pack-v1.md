@@ -73,7 +73,7 @@ CGO_ENABLED=0 GOTOOLCHAIN=local go test ./internal/contextpack ./internal/cli
 
 - 下書きは残し、翻訳用に採用するレコードと参照先だけの整合したコピーを作って `context approve` で承認します。全レコードが `confirmed` であることが必要です。確認状態は申告値であり、署名や内容の真偽を保証しません。
 - 実際のImportに対しゲーム、artifact、言語、元ファイルのSHA-256、当該artifactのunit識別子・原文SHA-256と関係を照合します。参照IDだけの空レコードを文脈に数えません。適用できる情報が全体で0件なら停止します。個別に選択が空のunitは既存のプロンプト・TMキーを使います。
-- 作品設定のうち適用範囲が合うものを選びます。`--context-category scene`、`--context-category speaker`、`--context-category neighbor` はそれぞれ場面要約、話者情報、明示した直前unitの原文を追加する実験用の選択です。必要なものだけ繰り返し指定します。#25 のカテゴリー採用は保留です。`glossary_refs` の参照は自動取得しません。
+- 作品設定のうち適用範囲が合うものを選びます。`--context-category scene`、`--context-category speaker`、`--context-category neighbor` はそれぞれ場面要約、話者情報、明示した直前unitの原文を追加する実験用の選択です。必要なものだけ繰り返し指定します。[#25 の合成比較](evidence/pfml-selective-25.md)で、直前の台詞だけが次の実ゲーム検証候補になりました。自動適用するカテゴリはありません。`glossary_refs` の参照は自動取得しません。
 - `--context-max-tokens N` は文脈が入るプロンプト全体の上限を1〜2,048に狭めます。空原文で選択全体を仮計数し、保護済み本文・用語・テンプレートを含む実際のrequestも同じトークナイザーで検査します。実効コンテキストから出力予約2,048を差し引いた残りも超えられません。全unitの計画が通る前に生成は行いません。
 - 空でない選択は `yakuori.context-selection/v1` と `plain-resolved-context-v2` または `index-resolved-context-v2` によって識別します。上位指示に本文を展開せず、ユーザー入力内で参照JSONの後に区切りと原文を配置します。制御用の特殊トークンとデータの領域を分けます。実際に使った情報・順序・版をunitごとの完全一致キーに含め、出典メタデータだけの変更では再生成しません。生成とTM再検証で参照JSON全体を新たに含む形を拒否し、訳文欄の推測抽出は行いません。説明や混入の全パターンを検出できる保証はありません。
 
