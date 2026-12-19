@@ -230,6 +230,10 @@ func (c Core) generateWithContext(ctx context.Context, session unit.Session, pro
 			}
 			memory.recordDictionary(id, selected.Target, validation.AdditionalTerms())
 		}
+		if !resolved[id].Empty() {
+			validation = validation.WithResolvedContext()
+			unitValidations[id] = validation
+		}
 		termsDefinition := validation.Glossary()
 		prepared, err := protect.PrepareWithGlossary(session, id, termsDefinition)
 		if err != nil {

@@ -57,6 +57,9 @@ func (v UnitValidation) validate(session unit.Session, u unit.TranslationUnit, c
 	if err != nil {
 		return AcceptedTranslation{}, fmt.Errorf("%w: %w", ErrInvalidCandidate, err)
 	}
+	if v.resolvedContext && contextEnvelope(candidate) && !contextEnvelope(source) {
+		return AcceptedTranslation{}, fmt.Errorf("%w: echoed context envelope", ErrInvalidCandidate)
+	}
 	if err := checkContent(source, candidate); err != nil {
 		return AcceptedTranslation{}, err
 	}

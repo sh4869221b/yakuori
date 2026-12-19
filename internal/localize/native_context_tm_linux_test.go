@@ -232,7 +232,7 @@ func TestNativeContextTM(t *testing.T) {
 		}
 		const firstSelection = "{\"version\":\"yakuori.context-selection/v1\",\"items\":[{\"category\":\"scene\",\"text\":\"Guests enter the inn.\"},{\"category\":\"speaker\",\"name\":\"Innkeeper\"}]}"
 		if persisted.Context.Mode != "provided" || string(persisted.Context.Additional) != firstSelection ||
-			persisted.Prompt.Schema != 1 || persisted.Prompt.Variant != "plain-resolved-context-v1" || persisted.Template.RendererVersion != "v1" {
+			persisted.Prompt.Schema != 1 || persisted.Prompt.Variant != "plain-resolved-context-v2" || persisted.Template.RendererVersion != "v1" {
 			t.Fatalf("unexpected context profile: %s", contextProfile)
 		}
 		rows := w3SQLiteRows(t, f.db)

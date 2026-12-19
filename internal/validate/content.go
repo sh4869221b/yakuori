@@ -95,3 +95,18 @@ func maximumLineRun(text string) int {
 	}
 	return maximum
 }
+
+// Some ChatML models translate the reference object itself or wrap the
+// translation inside it. Do not extract a field and guess which part is safe.
+func contextEnvelope(text string) bool {
+	data := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "Reference (JSON):"))
+	if !strings.HasPrefix(data, "{") {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.NewDecoder(strings.NewReader(data)).Decode(&fields) != nil {
+		return false
+	}
+	return fields["source_language"] != nil && fields["target_language"] != nil &&
+		(fields["context"] != nil || fields["source"] != nil)
+}

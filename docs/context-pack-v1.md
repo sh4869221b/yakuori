@@ -67,6 +67,50 @@ CGO_ENABLED=0 GOTOOLCHAIN=local go test ./internal/contextpack ./internal/cli
 
 [最小 fixture](../internal/contextpack/testdata/minimal-v1.json) は scope と言語だけの pack です。[会話 fixture](../internal/contextpack/testdata/dialogue-v1.json) は複数の場面・話者・artifact、同一原文の独立した unit、手動確認と未確認候補、外部用語集参照を含みます。
 
+## 翻訳時の明示指定
+
+`translate` と `localize` で `--context-pack FILE` を指定すると、その通常ファイルだけを読みます。選択済みのローカルChatMLモデルが必要です。パスの末尾がシンボリックリンク、同じファイルへの上書き、候補の混在、出典欠落、非対応のPLaMo PFML、外部APIとの併用を拒否します。モデルやbackendを切り替えません。文脈なしの実行ではpackを探索しません。
+
+- 下書きは残し、翻訳用に採用するレコードと参照先だけの整合したコピーを作って `context approve` で承認します。全レコードが `confirmed` であることが必要です。確認状態は申告値であり、署名や内容の真偽を保証しません。
+- 実際のImportに対しゲーム、artifact、言語、元ファイルのSHA-256、当該artifactのunit識別子・原文SHA-256と関係を照合します。参照IDだけの空レコードを文脈に数えません。適用できる情報が全体で0件なら停止します。個別に選択が空のunitは既存のプロンプト・TMキーを使います。
+- 作品設定のうち適用範囲が合うものを選びます。`--context-category scene`、`--context-category speaker`、`--context-category neighbor` はそれぞれ場面要約、話者情報、明示した直前unitの原文を追加する実験用の選択です。必要なものだけ繰り返し指定します。#25 のカテゴリー採用は保留です。`glossary_refs` の参照は自動取得しません。
+- `--context-max-tokens N` は文脈が入るプロンプト全体の上限を1〜2,048に狭めます。空原文で選択全体を仮計数し、保護済み本文・用語・テンプレートを含む実際のrequestも同じトークナイザーで検査します。実効コンテキストから出力予約2,048を差し引いた残りも超えられません。全unitの計画が通る前に生成は行いません。
+- 空でない選択は `yakuori.context-selection/v1` と `plain-resolved-context-v2` または `index-resolved-context-v2` によって識別します。上位指示に本文を展開せず、ユーザー入力内で参照JSONの後に区切りと原文を配置します。制御用の特殊トークンとデータの領域を分けます。実際に使った情報・順序・版をunitごとの完全一致キーに含め、出典メタデータだけの変更では再生成しません。生成とTM再検証で参照JSON全体を新たに含む形を拒否し、訳文欄の推測抽出は行いません。説明や混入の全パターンを検出できる保証はありません。
+
+### 合成例の実行記録（#142）
+
+2026-12-19、Linux、Btrfs、Go 1.27.5、CGO無効、CPU固定。リポジトリ直下で、空のTMと選択済みのIndex-Translate-2B Q4_K_M（SHA-256 `044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a`）を使いました。入出力は非公開の作業先に置きます。
+
+```sh
+set -eu
+examples=skills/yakuori-jp-localization/examples
+mkdir ctx
+./yakuori context build --source-language en --target-language ja --game sample-game \
+  --artifact dialogue --output-dir ctx "$examples/source.json"
+cp ctx/context-candidate-*.json ctx/reviewed.json
+```
+
+この合成例に限り、下書きの人物 `innkeeper` に `name` として `Innkeeper`、場面 `inn`、`gate` に `summary` として順に `An innkeeper welcomes a guest.`、`Action to open a gate.` を設定します。3レコードの `provenance.user_edited` を `true` にして、元の2行、参照と出典を確認します。編集後fingerprintは `c38edaf9fbcebaa701842b9a0b75efc8dc78580e24ea8206876041980294faa5` です。
+
+```sh
+./yakuori context validate ctx/reviewed.json
+./yakuori context approve --base "$examples/context-base.json" --output ctx/approved.json \
+  --accept character/dialogue/generic-json/generic-json-v1/innkeeper \
+  --accept scene/dialogue/generic-json/generic-json-v1/inn \
+  --accept scene/dialogue/generic-json/generic-json-v1/gate \
+  --accept unit/dialogue/generic-json/generic-json-v1/inn-001 \
+  --accept unit/dialogue/generic-json/generic-json-v1/gate-001 ctx/reviewed.json
+./yakuori context validate ctx/approved.json
+./yakuori localize --format generic-json --game sample-game --artifact dialogue \
+  --source-language en --target-language ja --backend cpu --context-pack ctx/approved.json \
+  --context-category scene --context-category speaker --output ctx/translated.json "$examples/source.json"
+python3 -B skills/yakuori-jp-localization/scripts/check_generic.py compare "$examples/source.json" ctx/translated.json
+```
+
+確定後のfingerprintは `e4f42637043264da832d6165fc8d71b3dd8d47c0c079a050d9271432c106e2cf`。文脈オプション3組を省いた対照は出力624 bytes、文脈付きは627 bytes。別の新規出力先で再実行して同一バイト列を確認しました。TM行は2→4→4件、異なるprofileは1→3→3件。1 token指定とPLaMo 3 Translate 0.8Bの明示指定はTM更新・公開前に拒否しました。
+
+Astra 6.3 が合成2件の原文と出力を直接照合しました。旧v1の試行ではIndexもQwenも2件中2件で参照JSONを混入し、構造検査に通っても意味評価は不合格でした。v2のIndexでは `inn-001` は両条件とも歓迎の意味と名前の保護を維持し、`gate-001` は「開く」と「開ける」のいずれも門を開ける操作として自然で、対タグが残りました。余分な説明・省略はありません。否定・条件・数値はこの例にありません。Qwen（SHA-256 `1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32`）のv2試行は `gate-001` の保護復元で停止し、公開・TM更新なし、意味は未評価です。限定的な動作確認であり、カテゴリの効果比較、実MOD、人手合格、GPUの検証は含みません。
+
 ## 下書きのレビューと承認
 
 `context approve` は、信頼済みの `--base` とレビュー後の v1 pack を結合し、レビュー後の pack から `--accept` で列挙した ID を `confirmed` にします。初回の `--base` には、作品の名前空間と言語を設定した空の pack を使えます。候補の生成手段を問わず、通常ファイルの Context Pack v1 を入力にできます。

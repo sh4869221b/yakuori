@@ -24,7 +24,9 @@ var ErrNilTMStore = errors.New("translation memory store is nil")
 // ContextPackOptions opts into a confirmed context pack and an approved
 // dictionary. Both inputs must remain unchanged while the run is active.
 type ContextPackOptions struct {
-	Pack                   *contextpack.Document
+	Pack *contextpack.Document
+	// RequireSelection rejects unused packs and stale same-artifact IDs for an explicit CLI request.
+	RequireSelection       bool
 	Categories             contextresolve.Categories
 	Budget                 contextresolve.Budget
 	CountTokens            contextresolve.CountTokens
@@ -50,6 +52,20 @@ func (m *tmExecution) resolveInputs(ctx context.Context, session unit.Session, u
 	request := contextresolve.Request{
 		Pack: m.contextPack.Pack, Session: session, GameNamespace: m.scope.GameNamespace, ArtifactNamespace: m.scope.ArtifactNamespace,
 		Categories: m.contextPack.Categories, Budget: m.contextPack.Budget,
+	}
+	if request.Pack != nil && m.contextPack.RequireSelection {
+		for _, entry := range request.Pack.Pack.Units {
+			if entry.ArtifactNamespace != m.scope.ArtifactNamespace {
+				continue
+			}
+			id, err := unit.NewUnitID(entry.Adapter, entry.FormatSchema, entry.StableID)
+			if err != nil {
+				return nil, nil, &Error{Phase: "context", Err: err}
+			}
+			if _, err = session.Unit(id); err != nil {
+				return nil, nil, &Error{Phase: "context", Err: err}
+			}
+		}
 	}
 	for _, u := range units {
 		id := u.ID()
@@ -99,6 +115,9 @@ func (m *tmExecution) resolveInputs(ctx context.Context, session unit.Session, u
 				dictionaries[id] = dictionary.Selection{Target: selected.Target, Terms: selected.Terms}
 			}
 		}
+	}
+	if m.contextPack.RequireSelection && len(resolved) == 0 {
+		return nil, nil, &Error{Phase: "context", Err: errors.New("pack supplied no applicable context")}
 	}
 	return resolved, dictionaries, nil
 }

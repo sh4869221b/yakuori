@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/sh4869221b/yakuori/internal/tm"
-
 	"github.com/sh4869221b/yakuori/internal/validate"
 )
 
@@ -15,10 +14,16 @@ func (c Core) Text(ctx context.Context, input []byte, adapter Adapter, profile v
 }
 
 func (c Core) TextWithTM(ctx context.Context, input []byte, adapter Adapter, profile validate.Profile, store *tm.Store, scope tm.Scope, writer io.Writer) (Result, error) {
+	return c.TextWithTMContext(ctx, input, adapter, profile, store, scope, ContextPackOptions{}, writer)
+}
+
+// TextWithTMContext selects confirmed context against the same import that
+// will be checked, committed and finally written to stdout.
+func (c Core) TextWithTMContext(ctx context.Context, input []byte, adapter Adapter, profile validate.Profile, store *tm.Store, scope tm.Scope, selection ContextPackOptions, writer io.Writer) (Result, error) {
 	if store == nil {
 		return Result{}, &Error{Phase: "tm_begin", Err: ErrNilTMStore}
 	}
-	return c.text(ctx, input, adapter, profile, nil, &tmExecution{store: store, scope: scope}, writer)
+	return c.text(ctx, input, adapter, profile, nil, &tmExecution{store: store, scope: scope, contextPack: selection}, writer)
 }
 
 func (c Core) text(ctx context.Context, input []byte, adapter Adapter, profile validate.Profile, tm TM, memory *tmExecution, writer io.Writer) (result Result, err error) {

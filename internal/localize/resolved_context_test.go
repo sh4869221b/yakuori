@@ -196,16 +196,19 @@ func TestResolvedContextEvaluationUsesConfirmedUnitContext(t *testing.T) {
 			h.finish = func(_ context.Context, r inference.GenerationRequest, result inference.GenerationResult) (inference.GenerationResult, error) {
 				translation := "こんにちは"
 				if !r.ResolvedContext().Empty() {
-					_, data, _ := strings.Cut(r.RenderedPrompt(), "\n")
+					_, user, ok := strings.Cut(r.RenderedPrompt(), "\nReference (JSON):\n")
+					data, source, found := strings.Cut(user, "\n\nSource:\n")
+					if !ok || !found {
+						t.Fatal("missing reference or source boundary")
+					}
 					var payload struct {
-						Source   string                `json:"source"`
 						Context  []contextresolve.Item `json:"context"`
 						Glossary json.RawMessage       `json:"glossary"`
 					}
 					if err := json.Unmarshal([]byte(data), &payload); err != nil {
 						t.Fatal(err)
 					}
-					if payload.Source != "Welcome cat [[YAKUORI_0_0]]" || !bytes.Equal(payload.Glossary, terms.CanonicalBytes()) || len(payload.Context) != 2 {
+					if source != "Welcome cat [[YAKUORI_0_0]]" || !bytes.Equal(payload.Glossary, terms.CanonicalBytes()) || len(payload.Context) != 2 {
 						t.Fatalf("incorrect translation input: %s", data)
 					}
 					scene, speaker := payload.Context[0], payload.Context[1]

@@ -53,9 +53,10 @@ func (p Profile) Glossary() (glossary.Glossary, error) {
 // UnitValidation extends a profile's glossary for one unit while binding
 // accepted translations to the original run profile.
 type UnitValidation struct {
-	profile    Profile
-	terms      glossary.Glossary
-	additional glossary.Glossary
+	profile         Profile
+	terms           glossary.Glossary
+	additional      glossary.Glossary
+	resolvedContext bool
 }
 
 func (p Profile) WithAdditionalTerms(additions []glossary.Entry) (UnitValidation, error) {
@@ -89,6 +90,13 @@ func (p Profile) WithAdditionalTerms(additions []glossary.Entry) (UnitValidation
 		return UnitValidation{}, err
 	}
 	return validation, nil
+}
+
+// WithResolvedContext also rejects the reference envelope echoed by a
+// context-bearing model. Apply it to fresh output and revalidated TM rows.
+func (v UnitValidation) WithResolvedContext() UnitValidation {
+	v.resolvedContext = true
+	return v
 }
 
 func (v UnitValidation) Glossary() glossary.Glossary        { return v.terms }
