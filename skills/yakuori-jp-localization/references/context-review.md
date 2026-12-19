@@ -8,7 +8,7 @@ PLaMo 3 TranslateのPFMLテンプレートは翻訳・用語集向けで、基�
 
 ## Context Packの作成
 
-Generic JSONに話者／場面の安定した参照を抽出した後、構造だけの候補を作る。ネットワークもモデルも不要。
+Generic JSONに話者／場面の安定した参照を抽出した後、構造だけの候補を作る。ネットワークもモデルも不要。同梱デモで試す場合は以下の `./batches/dialogue.json` を `./run/source.json` に置き換える。
 
 ```sh
 mkdir -p ./context/candidates

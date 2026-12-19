@@ -41,6 +41,14 @@ python3 -B scripts/demo.py sample --translated examples/translated-example.json
 
 [実行条件と上限](references/yakuori-runtime.md)を確認します。YakuoriをPATHに置き、ext4またはBtrfs上の新規作業先を使います。CPUを選んだ例です。既存のTMを使わない試験では隔離したXDG各ディレクトリに、使用を許可されたモデルを登録して選択してください。
 
+未登録の隔離環境では `yakuori models --help` を読み、ローカルの許可済みモデルで次の操作を行います。例のパスを実ファイルに置き換え、未使用のIDを使ってください。既に使用するモデルを選択済みなら、この段階は飛ばします。
+
+```sh
+yakuori models import --id plamo3-08b /path/to/model.gguf
+yakuori models use plamo3-08b
+yakuori models verify plamo3-08b
+```
+
 ```sh
 set -eu
 yakuori --help
