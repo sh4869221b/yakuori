@@ -12,7 +12,6 @@ import (
 	"github.com/sh4869221b/yakuori/internal/contextselection"
 	"github.com/sh4869221b/yakuori/internal/inference"
 	"github.com/sh4869221b/yakuori/internal/localize"
-	"github.com/sh4869221b/yakuori/internal/prompt"
 	"github.com/sh4869221b/yakuori/internal/unit"
 )
 
@@ -26,7 +25,7 @@ type translationContext struct {
 }
 
 func (o *translationContext) flags(f *flag.FlagSet) {
-	f.Func("context-pack", "confirmed Context Pack v1 file for local ChatML models (world context)", func(value string) error {
+	f.Func("context-pack", "confirmed Context Pack v1 file for a supported local model (world context)", func(value string) error {
 		if value == "" || value == "-" || o.path != "" {
 			return errInvalidLocalizeArguments
 		}
@@ -118,7 +117,7 @@ func (o translationContext) load(output string) (localize.ContextPackOptions, er
 }
 
 func bindTranslationContext(selection *localize.ContextPackOptions, engine inference.Engine, info inference.ModelInfo, policy inference.GenerationPolicy, build localize.TermsRequestBuilder) error {
-	if _, ok := prompt.ResolvedContextIdentity(info.Prompt); !ok || info.Template.Family != "chatml" {
+	if _, ok := inference.ResolvedContextPrompt(info); !ok {
 		return errUnsupportedContext
 	}
 	limit := min(info.ContextTokens, config.DefaultLimits().ContextTokens) - policy.MaxOutputTokens()

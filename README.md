@@ -45,9 +45,9 @@ CLI・XDG namespaceは`yakuori`。旧Kotobaのコード・設定・TM・registry
 
 ### 確定済み文脈の利用
 
-`translate` と `localize` の `--context-pack FILE` でローカルの対応ChatMLモデルに[検証済みの文脈](docs/context-pack-v1.md#翻訳時の明示指定)を渡せます。指定しなければ従来と同じ経路です。PLaMoのPFMLや外部APIには渡せません。話者・場面・直前の原文は個別の明示指定が必要です。
+`translate` と `localize` の `--context-pack FILE` でローカルの対応ChatMLモデルに[検証済みの文脈](docs/context-pack-v1.md#翻訳時の明示指定)を渡せます。指定しなければ従来と同じ経路です。通常ビルドではPLaMoのPFMLや外部APIには渡せません。固定した0.8Bの[PFML文脈実験](docs/evidence/pfml-context-145.md)には専用ビルドを使います。話者・場面・直前の原文は個別の明示指定が必要です。
 
-### レビュー済み訳の取り込み
+### 用語・辞書とレビュー済み訳の取り込み
 
 ローカル翻訳では `--glossary FILE` で採用済み用語を、`--dictionary FILE --dictionary-decisions FILE` で[出典と採否を管理する中立辞書](docs/neutral-dictionary-v1.md#翻訳cliで使う)を指定できます。用語の提示・必須化・保護と、場面を照合した既存訳の利用に対応します。
 

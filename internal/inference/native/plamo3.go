@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/sh4869221b/yakuori/internal/contextselection"
 	"github.com/sh4869221b/yakuori/internal/glossary"
 	"github.com/sh4869221b/yakuori/internal/inference/native/tokenizer"
 	"github.com/sh4869221b/yakuori/internal/prompt"
@@ -29,6 +30,8 @@ func plamoTemplate(source string, bundled bool) (current, known bool) {
 	}
 	return digest == plamoGGUF, digest == plamoGGUF
 }
+
+var plamo3ReservedToken = regexp.MustCompile(glossary.ReservedTokenPattern)
 
 var plamo3Language = regexp.MustCompile(`^[a-z]{2,3}(-[a-z]{4})?$`)
 
@@ -62,6 +65,13 @@ func plamo3Segments(input prompt.Input, current bool) ([]tokenizer.Segment, erro
 		return nil, errors.New("source contains a reserved PFML marker")
 	}
 	segments := []tokenizer.Segment{{Text: prompt.Plamo3Identity().SystemTemplate, Special: true}}
+	if !input.ResolvedContext.Empty() {
+		reference, err := plamo3Reference(input.ResolvedContext)
+		if err != nil {
+			return nil, err
+		}
+		segments = append(segments, tokenizer.Segment{Text: prompt.Plamo3ContextMarker, Special: true}, tokenizer.Segment{Text: reference})
+	}
 	entries, err := input.Terms.Entries()
 	if err != nil {
 		return nil, err
@@ -85,4 +95,40 @@ func plamo3Segments(input prompt.Input, current bool) ([]tokenizer.Segment, erro
 		tokenizer.Segment{Text: input.Text},
 		tokenizer.Segment{Text: "<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>" + target + "<|plamo:msg|>", Special: true})
 	return segments, nil
+}
+
+// PFN's context argument is a single string before the glossary and source.
+// These labels are literal reference text. Only the template emits controls.
+func plamo3Reference(selection contextselection.ResolvedContext) (string, error) {
+	var parts []string
+	for _, item := range selection.Items() {
+		if strings.Contains(item.Text, "<|plamo:") || strings.Contains(item.Name, "<|plamo:") ||
+			plamo3ReservedToken.MatchString(item.Text) || plamo3ReservedToken.MatchString(item.Name) {
+			return "", errors.New("reference contains a reserved marker")
+		}
+		var prefix string
+		switch item.Category {
+		case contextselection.World:
+			prefix = "World: "
+		case contextselection.Scene:
+			prefix = "Scene: "
+		case contextselection.Neighbor:
+			prefix = "Previous line: "
+		case contextselection.Speaker:
+			if strings.TrimSpace(item.Name) == "" && strings.TrimSpace(item.Text) == "" {
+				return "", ErrUnknownTemplate
+			}
+			prefix = "Speaker: " + item.Name
+			if item.Name != "" && item.Text != "" {
+				prefix += "\n"
+			}
+		default:
+			return "", ErrUnknownTemplate
+		}
+		if item.Category != contextselection.Speaker && (item.Name != "" || strings.TrimSpace(item.Text) == "") {
+			return "", ErrUnknownTemplate
+		}
+		parts = append(parts, prefix+item.Text)
+	}
+	return strings.Join(parts, "\n\n"), nil
 }

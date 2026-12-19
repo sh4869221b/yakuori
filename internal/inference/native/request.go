@@ -28,6 +28,9 @@ func (e *Engine) NewRequest(ctx context.Context, input prompt.Input, policy infe
 		}
 		prepared.Identity = identity
 		return e.prepareRequest(ctx, prepared, policy, func() ([]tokenizer.Segment, error) {
+			if e.info.Template.Family == plamo3Family {
+				return plamo3Segments(input, e.currentPFML)
+			}
 			messages, err := prompt.BuildResolvedContext(input)
 			if err != nil {
 				return nil, err
@@ -146,8 +149,8 @@ func (e *Engine) contextIdentity() inference.RequestIdentity {
 
 func (e *Engine) resolvedContextIdentity() (inference.RequestIdentity, bool) {
 	id := e.identity()
-	p, ok := prompt.ResolvedContextIdentity(id.Prompt)
-	if !ok || e.info.Template.Family != "chatml" {
+	p, ok := inference.ResolvedContextPrompt(e.info)
+	if !ok {
 		return inference.RequestIdentity{}, false
 	}
 	id.Prompt, id.PromptSchema = p, p.Schema

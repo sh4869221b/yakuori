@@ -246,8 +246,10 @@ in user text and glossary entries and encodes a single BOS. The same model
 is used by `localize --format text` and `localize --format w3strings`. Existing
 format restrictions and output validation still apply.
 
-PFML handles translation and glossary fields. `context build --infer` and
-translation with non-empty resolved Context still require ChatML.
+Normal builds support translation and glossary fields in PFML. See the
+[pinned PFML context experiment](evidence/pfml-context-145.md) for a
+separate research build using the official reference field on one 0.8B GGUF.
+`context build --infer` still requires ChatML.
 [Model-free Context Pack extraction](context-pack-v1.md#下書きの生成) remains available.
 
 ## Model identity and storage

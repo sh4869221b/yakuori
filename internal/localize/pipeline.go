@@ -202,7 +202,7 @@ func (c Core) generateWithContext(ctx context.Context, session unit.Session, pro
 			if matches, err := canonical.MatchesModel(effective); err != nil || !matches {
 				return nil, &Error{Phase: "input", Err: errors.Join(ErrInferenceProfile, err)}
 			}
-			if _, ok := resolvedContextPrompt(info); hasContext && !ok {
+			if _, ok := inference.ResolvedContextPrompt(info); hasContext && !ok {
 				return nil, &Error{Phase: "input", Err: ErrInferenceProfile}
 			}
 		}
@@ -418,7 +418,7 @@ func (c Core) checkRequestProfile(profile validate.Profile, info inference.Model
 	expectedPrompt := info.Prompt
 	if !request.ResolvedContext().Empty() {
 		var ok bool
-		expectedPrompt, ok = resolvedContextPrompt(info)
+		expectedPrompt, ok = inference.ResolvedContextPrompt(info)
 		if !ok {
 			return ErrInferenceProfile
 		}

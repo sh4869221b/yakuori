@@ -2,9 +2,9 @@
 
 ## 重要な実装境界
 
-`context build`、`context validate`、`context approve` の後、ローカルの対応ChatMLモデルだけが `translate` / `localize` で `--context-pack FILE` を使える。全レコード確定済みの翻訳用コピーを用意し、既定の作品設定に加えて試す項目だけ `--context-category scene`、`--context-category speaker`、`--context-category neighbor` で指定する。未確定を含む原本は保持する。入力のSHA-256、実際の選択、モデルと予算を照合する。タイトルや参照IDしかない場合は本文の裏付けを得るまで適用を報告しない。中立辞書の扱いは下記参照。
+`context build`、`context validate`、`context approve` の後、通常ビルドではローカルの対応ChatMLモデルだけが `translate` / `localize` で `--context-pack FILE` を使える。全レコード確定済みの翻訳用コピーを用意し、既定の作品設定に加えて試す項目だけ `--context-category scene`、`--context-category speaker`、`--context-category neighbor` で指定する。未確定を含む原本は保持する。入力のSHA-256、実際の選択、モデルと予算を照合する。タイトルや参照IDしかない場合は本文の裏付けを得るまで適用を報告しない。中立辞書の扱いは下記参照。
 
-PLaMo 3 TranslateのPFMLテンプレートは翻訳・用語集向けで、基準では `context build --infer` と空でない解決済みContextを用いた翻訳が未対応。ChatML GGUFでの候補生成と分ける。GPU動作と意味品質は別々に検証する。
+PLaMo 3 TranslateのPFMLテンプレートは翻訳・用語集向けで、基準では `context build --infer` と空でない解決済みContextを用いた翻訳が未対応。[調査用ビルド](https://github.com/sh4869221b/yakuori/blob/main/docs/evidence/pfml-context-145.md)だけが固定の0.8Bで翻訳時のPFML文脈を試せる。抽出用の `--infer` は使えない。ChatML GGUFでの候補生成と分ける。GPU動作と意味品質は別々に検証する。
 
 ## Context Packの作成
 
