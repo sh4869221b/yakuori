@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -170,13 +171,64 @@ func probeExisting(t *testing.T, path string) error {
 	return nil
 }
 
+// Use the linked module, even when the probe runs outside the source tree.
+func sqliteBuild(info *debug.BuildInfo) (driverVersion, cgo string) {
+	driverVersion, cgo = "unknown", "unknown"
+	if info == nil {
+		return driverVersion, cgo
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == "modernc.org/sqlite" {
+			switch {
+			case dep.Replace != nil:
+				// A replacement may be a private path. The requested version is misleading.
+				driverVersion = "replaced"
+			case dep.Version != "":
+				driverVersion = dep.Version
+			}
+			break
+		}
+	}
+	for _, s := range info.Settings {
+		if s.Key == "CGO_ENABLED" {
+			cgo = s.Value
+			break
+		}
+	}
+	return driverVersion, cgo
+}
+
+func TestSQLiteBuild(t *testing.T) {
+	info := &debug.BuildInfo{
+		Deps: []*debug.Module{
+			{Path: "modernc.org/libc", Version: "v1.0.0"},
+			{Path: "modernc.org/sqlite", Version: "v1.2.3"},
+		},
+		Settings: []debug.BuildSetting{{Key: "CGO_ENABLED", Value: "1"}},
+	}
+	if v, cgo := sqliteBuild(info); v != "v1.2.3" || cgo != "1" {
+		t.Fatalf("unexpected driver %q, CGO_ENABLED=%q", v, cgo)
+	}
+	info.Deps[1].Replace = &debug.Module{Path: "/private/source"}
+	if v, _ := sqliteBuild(info); v != "replaced" {
+		t.Fatal("replacement reported as a pinned driver")
+	}
+	for _, missing := range []*debug.BuildInfo{nil, {}, {Deps: info.Deps[:1]}} {
+		if v, cgo := sqliteBuild(missing); v != "unknown" || cgo != "unknown" {
+			t.Fatal("invented build information")
+		}
+	}
+}
+
 func TestDriverAndRollback(t *testing.T) {
 	_, db := fixture(t)
 	var version string
 	if err := db.QueryRow("SELECT sqlite_version()").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("SQLite %s; driver modernc.org/sqlite v1.61.1; CGO=0 gate", version)
+	info, _ := debug.ReadBuildInfo()
+	driverVersion, cgo := sqliteBuild(info)
+	t.Logf("SQLite %s, driver modernc.org/sqlite %s, CGO_ENABLED=%s", version, driverVersion, cgo)
 	sentinel := errors.New("injected failure")
 	ctx, cancel := context.WithTimeout(context.Background(), operationLimit)
 	defer cancel()
