@@ -1,0 +1,5 @@
+[
+  {"source":"signal lantern","target":"信号灯","mode":"mandatory","match":"word"},
+  {"source":"night watch","target":"夜警","mode":"mandatory","match":"word"},
+  {"source":"<b>{player}</b>","mode":"protect","match":"literal"}
+]

@@ -13,12 +13,12 @@ import (
 	"github.com/sh4869221b/yakuori/internal/adapter/w3strings"
 	"github.com/sh4869221b/yakuori/internal/config"
 	"github.com/sh4869221b/yakuori/internal/contextresolve"
-	"github.com/sh4869221b/yakuori/internal/identity"
 	"github.com/sh4869221b/yakuori/internal/inference"
 	"github.com/sh4869221b/yakuori/internal/localize"
 	"github.com/sh4869221b/yakuori/internal/prompt"
 	"github.com/sh4869221b/yakuori/internal/tm"
 	"github.com/sh4869221b/yakuori/internal/unit"
+	"github.com/sh4869221b/yakuori/internal/validate"
 	"golang.org/x/sys/unix"
 )
 
@@ -63,6 +63,10 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 	selection, err := command.contextOptions.load(command.options.Output)
 	if err != nil {
 		return result, &localize.Error{Phase: "context", Err: err}
+	}
+	terms, err := command.terms.load(command.options.Output, &selection, command.termReport, details)
+	if err != nil {
+		return result, &localize.Error{Phase: "terminology", Err: err}
 	}
 	if command.reviewedPath != "" {
 		bounded := limits
@@ -123,7 +127,7 @@ func (command translationCommand) executeWithStoreClose(ctx context.Context, std
 		return result, &localize.Error{Phase: "profile", Err: err}
 	}
 	profile, err := localize.NewCanonicalInferenceProfile(info, request, localize.InferenceProfileInput{
-		ModelID: id, Glossary: identity.GlossaryInput{Mode: "none"}, Limits: limits,
+		ModelID: id, Glossary: validate.GlossaryInput(terms), Limits: limits,
 	})
 	if err != nil {
 		return result, &localize.Error{Phase: "profile", Err: err}

@@ -65,6 +65,8 @@ func run(ctx context.Context, args []string) error {
 	flags.StringVar(&opts.ModelSHA256, "model-sha256", "", "expected model SHA-256")
 	flags.StringVar(&opts.Game, "game", "", "game namespace")
 	flags.StringVar(&opts.Artifact, "artifact", "", "artifact namespace")
+	flags.StringVar(&opts.Glossary, "glossary", "", "local glossary-v1 array for this comparison")
+	flags.StringVar(&opts.GlossarySHA256, "glossary-sha256", "", "expected SHA-256 of the glossary file")
 	flags.StringVar(&opts.Backend, "backend", "cuda", "GPU translation backend (cuda or webgpu)")
 	flags.BoolVar(&measure, "measure", false, "supervise and measure each translation worker")
 	flags.StringVar(&gpuUUID, "gpu-uuid", "", "adopted CUDA GPU UUID for measurement")

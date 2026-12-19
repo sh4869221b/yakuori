@@ -14,6 +14,8 @@ import (
 	"syscall"
 
 	"github.com/sh4869221b/yakuori/internal/config"
+	"github.com/sh4869221b/yakuori/internal/dictionary"
+	"github.com/sh4869221b/yakuori/internal/glossary"
 	"github.com/sh4869221b/yakuori/internal/inference"
 	openaibackend "github.com/sh4869221b/yakuori/internal/inference/openai"
 	"github.com/sh4869221b/yakuori/internal/localize"
@@ -110,7 +112,10 @@ func runWithTranslationExecutor(ctx context.Context, args []string, stdout, stde
 					open = models.New(paths).OpenSelected
 				}
 			}
+			var diagnostics termDiagnostics
+			command.termReport = &diagnostics
 			result, err := execute(command, ctx, stdout, paths, open)
+			diagnostics.report(stderr)
 			return reportPipeline(stderr, result, err)
 		}
 		return writeOutput(stdout, stderr, help, nil)
@@ -140,6 +145,14 @@ func reportPipeline(stderr io.Writer, result localize.Result, err error) int {
 	var failure *localize.Error
 	if errors.As(err, &failure) {
 		message = failure.Error()
+		switch {
+		case errors.Is(err, glossary.ErrConflict):
+			message += ": conflicting terminology"
+		case errors.Is(err, dictionary.ErrAmbiguousTranslation):
+			message += ": ambiguous dictionary translations"
+		case errors.Is(err, errTerms):
+			message += ": check glossary, dictionary and pinned decisions"
+		}
 		if errors.Is(err, errUnconfirmed) {
 			message += ": context pack contains unconfirmed records"
 		}
@@ -167,6 +180,8 @@ type translationCommand struct {
 	action, format, sourceLanguage, targetLanguage, backend string
 	openaiModel                                             string
 	contextOptions                                          translationContext
+	terms                                                   translationTerms
+	termReport                                              *termDiagnostics
 	reviewTemplate                                          bool
 	reviewedPath                                            string
 	scope                                                   tm.Scope
@@ -195,6 +210,7 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 	flags.StringVar(&command.scope.GameNamespace, "game", "", "required game namespace")
 	flags.StringVar(&command.scope.ArtifactNamespace, "artifact", "", "required artifact namespace")
 	command.contextOptions.flags(flags)
+	command.terms.flags(flags)
 	flags.StringVar(&command.backend, "backend", "cpu", "cpu, cuda, webgpu, rocm or openai")
 	flags.StringVar(&command.openaiModel, "openai-model", "", "pinned OpenAI model snapshot (required for openai)")
 	if action == "localize" {
@@ -238,7 +254,7 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 		!isLocalBackend(command.backend) && command.backend != "openai" || (command.backend == "openai") != (command.openaiModel != "") {
 		return command, "", errInvalidLocalizeArguments
 	}
-	if !command.contextOptions.valid(command.backend) {
+	if !command.contextOptions.valid(command.backend) || !command.terms.valid(command.backend) {
 		return command, "", errInvalidLocalizeArguments
 	}
 	if action == "localize" && command.format != "text" && command.format != "generic-json" && command.format != "w3strings" {

@@ -513,3 +513,64 @@ func TestRealOracleMultipleKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkerGlossaryPin(t *testing.T) {
+	root := t.TempDir()
+	source, err := filepath.Abs("testdata/small.w3strings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := [32]byte{1}
+	hash := sha256.Sum256(data)
+	path := filepath.Join(root, "terms.json")
+	terms := []byte(`[{"source":"Hello","target":"訳文","mode":"mandatory","match":"word"}]`)
+	if err = os.WriteFile(path, terms, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pin := sha256.Sum256(terms)
+	req := WorkerRequest{RunID: "small-fresh", FixtureID: "small", Mode: "fresh", Source: source, Output: filepath.Join(root, "out.w3strings"),
+		SourceLanguage: "en", SourceSHA256: hex.EncodeToString(hash[:]), ModelID: "test-model", ModelSHA256: hex.EncodeToString(model[:]),
+		Backend: "cuda", Game: "witcher3", Artifact: "sample", TMData: filepath.Join(root, "tm"), Glossary: path, GlossarySHA256: hex.EncodeToString(pin[:])}
+	never := func(context.Context, string) (string, inference.Engine, error) {
+		t.Fatal("invalid glossary reached model")
+		return "", nil, nil
+	}
+	for _, key := range []string{"", strings.Repeat("0", 64)} {
+		invalid := req
+		invalid.GlossarySHA256 = key
+		if _, err := RunWorker(t.Context(), invalid, never); err == nil {
+			t.Fatal("missing or stale pin")
+		}
+	}
+	var st unix.Statfs_t
+	if err = unix.Statfs(root, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Type != unix.EXT4_SUPER_MAGIC && st.Type != unix.BTRFS_SUPER_MAGIC {
+		t.Skip("publication requires ext4 or Btrfs")
+	}
+	if err = os.Mkdir(req.TMData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("YAKUORI_ACCEPTANCE_HELPER", "1")
+	for _, mode := range []string{"fresh", "reuse"} {
+		req.Mode = mode
+		req.RunID = "small-" + mode
+		req.Output = filepath.Join(root, mode+".w3strings")
+		result, err := executeWorker(t.Context(), os.Args[0], []string{"-test.run=^TestAcceptanceWorkerHelper$"}, req)
+		if err != nil || result.CheckRequest(req) != nil || !result.Observation.FinalValidated || !result.Result.TMCommitted ||
+			result.Result.Publication.State != publication.Published || result.Details.GlossarySHA256 != req.GlossarySHA256 ||
+			(mode == "fresh") != (result.Observation.GenerateCalls > 0) {
+			t.Fatalf("%s: %v phase=%s", mode, err, result.FailurePhase)
+		}
+		changed := req
+		changed.GlossarySHA256 = strings.Repeat("a", 64)
+		if result.CheckRequest(changed) == nil {
+			t.Fatal("stale comparison accepted")
+		}
+	}
+}
