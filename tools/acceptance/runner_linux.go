@@ -144,8 +144,12 @@ func workerBackendMatches(build BuildInfo, info inference.ModelInfo, backend str
 }
 
 func measurementMissing(session *measurementSession, entry FixtureRun) []string {
+	return workerMeasurementMissing(session.supervisor.Environment, session.options.ModelQuant, session.options.ModelQuantSource, entry)
+}
+
+func workerMeasurementMissing(env SupervisorEnvironment, quant, source string, entry FixtureRun) []string {
 	var missing []string
-	env, m := session.supervisor.Environment, entry.Measurement
+	m := entry.Measurement
 	if env.GPUStatus != "complete" || env.GPUName == "" || env.Driver == "" || env.GPUMemoryBytes == nil {
 		missing = append(missing, "gpu_environment")
 	}
@@ -155,7 +159,7 @@ func measurementMissing(session *measurementSession, entry FixtureRun) []string 
 	if env.CPUModel == "" || env.LogicalCPUs <= 0 || env.RAMBytes == nil || env.Kernel == "" || env.OS == "" || env.Architecture == "" || env.GoVersion == "" {
 		missing = append(missing, "host_environment")
 	}
-	if session.options.ModelQuant == "" || session.options.ModelQuantSource == "" {
+	if quant == "" || source == "" {
 		missing = append(missing, "model_quant")
 	}
 	if m == nil || m.ResourceStatus != "complete" {

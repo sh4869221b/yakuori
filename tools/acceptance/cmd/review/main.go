@@ -45,8 +45,8 @@ func (s *sheetPaths) String() string        { return fmt.Sprint([]string(*s)) }
 func (s *sheetPaths) Set(path string) error { *s = append(*s, path); return nil }
 
 func run(args []string) error {
-	if len(args) == 0 || (args[0] != "generate" && args[0] != "summarize") {
-		return errors.New("use generate or summarize")
+	if len(args) == 0 || (args[0] != "generate" && args[0] != "summarize" && args[0] != "generate-ai" && args[0] != "summarize-ai") {
+		return errors.New("use generate, summarize, generate-ai or summarize-ai")
 	}
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -72,6 +72,12 @@ func run(args []string) error {
 	if err := acceptance.Load(*criteria, &c); err != nil {
 		return fmt.Errorf("criteria: %w", err)
 	}
+	if command == "generate-ai" || command == "summarize-ai" {
+		if *runID != "" || len(sheetFiles) != 1 {
+			return errors.New("AI evaluation uses one complete fresh comparison and one private sheet")
+		}
+		return runAI(command, m, c, *root, *runFile, sheetFiles[0])
+	}
 	if err := readJSON(*runFile, &r); err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
@@ -80,13 +86,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		f, err := os.OpenFile(sheetFiles[0], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			return err
-		}
-		enc := json.NewEncoder(f)
-		enc.SetIndent("", "  ")
-		return errors.Join(enc.Encode(expected), f.Close())
+		return writePrivate(sheetFiles[0], expected)
 	}
 	var summaries []acceptance.ReviewSummary
 	var checked acceptance.Result
@@ -110,6 +110,20 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	return printSummary(collection)
+}
+
+func writePrivate(path string, sheet any) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(f)
+	enc.SetIndent("", "  ")
+	return errors.Join(enc.Encode(sheet), f.Close())
+}
+
+func printSummary(collection any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(collection)
