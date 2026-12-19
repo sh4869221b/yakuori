@@ -167,6 +167,8 @@ type translationCommand struct {
 	action, format, sourceLanguage, targetLanguage, backend string
 	openaiModel                                             string
 	contextOptions                                          translationContext
+	reviewTemplate                                          bool
+	reviewedPath                                            string
 	scope                                                   tm.Scope
 	options                                                 publication.Options
 }
@@ -196,6 +198,14 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 	flags.StringVar(&command.backend, "backend", "cpu", "cpu, cuda, webgpu, rocm or openai")
 	flags.StringVar(&command.openaiModel, "openai-model", "", "pinned OpenAI model snapshot (required for openai)")
 	if action == "localize" {
+		flags.BoolVar(&command.reviewTemplate, "review-template", false, "write a private review template instead of translating (new output only)")
+		flags.Func("reviewed", "validate and import a complete external review (new output only)", func(s string) error {
+			if s == "" || s == "-" || command.reviewedPath != "" {
+				return errInvalidLocalizeArguments
+			}
+			command.reviewedPath = s
+			return nil
+		})
 		flags.StringVar(&command.format, "format", "", "required format: text, generic-json, or w3strings (binary Witcher 3 table)")
 		flags.StringVar(&output, "output", "", "write the result to OUT")
 		flags.BoolVar(&replaceOutput, "replace-output", false, "replace OUT atomically when it exists")
@@ -251,6 +261,11 @@ func parseTranslation(action string, args []string) (translationCommand, string,
 			inPlaceSpecified = true
 		}
 	})
+	if command.reviewTemplate || command.reviewedPath != "" {
+		if command.reviewTemplate && command.reviewedPath != "" || !isLocalBackend(command.backend) || inPlaceSpecified || replaceSpecified {
+			return command, "", errInvalidLocalizeArguments
+		}
+	}
 	if inPlaceSpecified && (outputSpecified || replaceSpecified) {
 		return command, "", errInvalidLocalizeArguments
 	}

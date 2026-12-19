@@ -305,6 +305,19 @@ func (c Core) generateWithContext(ctx context.Context, session unit.Session, pro
 		preparedUnits = append(preparedUnits, prepared)
 		plans = append(plans, plan)
 	}
+	if memory != nil && (memory.template != nil || memory.contextPack.Reviewed != nil) {
+		draft, err := memory.reviewBindings(session, profile, units, preparedUnits)
+		if err != nil {
+			return nil, &Error{Phase: "review", Err: err}
+		}
+		if memory.template != nil {
+			*memory.template = draft
+			return nil, ctx.Err()
+		}
+		if err = memory.applyReview(draft, units, dictionarySelections); err != nil {
+			return nil, &Error{Phase: "review", Err: err}
+		}
+	}
 	if memory != nil {
 		memory.observation = c.observation
 		if err := memory.begin(session, profile); err != nil {
@@ -321,9 +334,17 @@ func (c Core) generateWithContext(ctx context.Context, session unit.Session, pro
 		if !found {
 			validation = baseValidation
 		}
-		dictionaryTarget := dictionarySelections[id].Target
+		suppliedTarget, kind := dictionarySelections[id].Target, "dictionary"
+		if memory != nil && memory.contextPack.Reviewed != nil {
+			suppliedTarget = memory.contextPack.Reviewed.doc.Units[i].Translation
+			kind = "reviewed"
+		}
 		if memory != nil {
-			translation, found, err := memory.lookup(ctx, session, id, validation, dictionaryTarget)
+			expectedTarget := suppliedTarget
+			if memory.contextPack.Reviewed != nil && !prepared.GenerationRequired() {
+				expectedTarget = string(u.Source())
+			}
+			translation, found, err := memory.lookup(ctx, session, id, validation, expectedTarget)
 			if err != nil {
 				return nil, &Error{Phase: "tm_lookup", UnitID: id, Err: err}
 			}
@@ -333,8 +354,8 @@ func (c Core) generateWithContext(ctx context.Context, session unit.Session, pro
 				continue
 			}
 		}
-		restored, kind := dictionaryTarget, "dictionary"
-		if dictionaryTarget == "" {
+		restored := suppliedTarget
+		if suppliedTarget == "" {
 			candidate := prepared.Text()
 			kind = "unchanged"
 			if prepared.GenerationRequired() {

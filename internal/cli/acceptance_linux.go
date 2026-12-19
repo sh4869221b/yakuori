@@ -28,7 +28,7 @@ func RunW3Acceptance(ctx context.Context, args []string, paths config.Paths, ope
 	if err != nil {
 		return localize.Result{}, err
 	}
-	if command.format != "w3strings" || command.options.Mode != "create" {
+	if command.format != "w3strings" || command.options.Mode != "create" || command.reviewTemplate || command.reviewedPath != "" {
 		return localize.Result{}, errInvalidLocalizeArguments
 	}
 	return command.executeObserved(ctx, io.Discard, paths, open, observation, details)

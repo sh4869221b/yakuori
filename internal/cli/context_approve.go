@@ -71,6 +71,11 @@ func runContextApprove(ctx context.Context, args []string, stdout, stderr io.Wri
 }
 
 func publishContextApproval(ctx context.Context, path string, canonical []byte) (err error) {
+	return publishPrivateDocument(ctx, path, canonical, ".context-approve-*")
+}
+
+// publishPrivateDocument stages a sidecar and refuses to replace an existing file.
+func publishPrivateDocument(ctx context.Context, path string, canonical []byte, pattern string) (err error) {
 	// Keep the raw directory path to preserve filesystem resolution of symlink/...
 	dir, name := filepath.Split(path)
 	if name == "" {
@@ -79,7 +84,7 @@ func publishContextApproval(ctx context.Context, path string, canonical []byte) 
 	if dir == "" {
 		dir = "."
 	}
-	stage, err := os.CreateTemp(dir, ".context-approve-*")
+	stage, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return errors.New("cannot create output stage")
 	}
@@ -95,7 +100,7 @@ func publishContextApproval(ctx context.Context, path string, canonical []byte) 
 	if writeErr != nil || closeErr != nil {
 		return errors.New("cannot write output stage")
 	}
-	// Rename is the commit point. A later cancellation leaves the pack visible.
+	// Rename is the commit point. A later cancellation leaves the document visible.
 	if ctx.Err() != nil {
 		return errors.New("canceled")
 	}
@@ -104,7 +109,7 @@ func publishContextApproval(ctx context.Context, path string, canonical []byte) 
 		return errors.New("output file already exists")
 	}
 	if err != nil {
-		return errors.New("cannot publish approved pack")
+		return errors.New("cannot publish private document")
 	}
 	return nil
 }

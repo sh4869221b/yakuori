@@ -31,6 +31,7 @@ type ContextPackOptions struct {
 	Budget                 contextresolve.Budget
 	CountTokens            contextresolve.CountTokens
 	Dictionary             *dictionary.Catalog
+	Reviewed               *ReviewedTranslations
 	OnDictionaryDiagnostic func(unit.UnitID, dictionary.Diagnostic)
 }
 
@@ -41,6 +42,7 @@ type tmExecution struct {
 	observation  *AcceptanceObservation
 	contextPack  ContextPackOptions
 	unitContexts map[unit.UnitID]identity.UnitContext
+	template     *reviewFile
 }
 
 func (m *tmExecution) resolveInputs(ctx context.Context, session unit.Session, units []unit.TranslationUnit) (map[unit.UnitID]contextresolve.ResolvedContext, map[unit.UnitID]dictionary.Selection, error) {
@@ -198,13 +200,13 @@ func (m *tmExecution) begin(session unit.Session, profile validate.Profile) erro
 	return err
 }
 
-func (m *tmExecution) lookup(ctx context.Context, session unit.Session, id unit.UnitID, validation validate.UnitValidation, dictionaryTarget string) (validate.AcceptedTranslation, bool, error) {
+func (m *tmExecution) lookup(ctx context.Context, session unit.Session, id unit.UnitID, validation validate.UnitValidation, expectedTarget string) (validate.AcceptedTranslation, bool, error) {
 	text, found, err := m.run.Lookup(ctx, id)
 	if err != nil || !found {
 		return validate.AcceptedTranslation{}, false, err
 	}
 	accepted, err := validation.Validate(session, id, text)
-	if err == nil && dictionaryTarget != "" && text != dictionaryTarget {
+	if err == nil && (expectedTarget != "" || m.contextPack.Reviewed != nil) && text != expectedTarget {
 		err = validate.ErrInvalidCandidate
 	}
 	if m.observation != nil {
