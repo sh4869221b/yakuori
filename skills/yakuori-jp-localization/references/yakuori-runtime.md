@@ -21,7 +21,7 @@ CLIは登録・選択済みのローカルモデルを使う。実際に選ん�
 | `cuda` | Linux/amd64、`-tags cuda`、対応するNVIDIAドライバー |
 | `openai` | 外部への送信と料金が発生し得る。明示指定、素材の送信許諾、固定モデルを満たす場合に限る |
 
-ローカルビルドはリポジトリ直下で利用できる依存とGoを確認し、`CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -o ./yakuori ./cmd/yakuori` を使う。GPUは指定されたタグを `go build` の直後に追加する。PLaMoの非空ContextはPFML非対応。用語と文脈を区別し、[Contextと辞書の手順](context-review.md)で対応範囲を確認する。モデルの利用条件と出力の配布条件も確認する。
+ローカルビルドはリポジトリ直下で利用できる依存とGoを確認し、`CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -o ./yakuori ./cmd/yakuori` を使う。GPUは指定されたタグを `go build` の直後に追加する。PLaMoの非空Contextは通常ビルドでは非対応。用語と文脈を区別し、[Contextと辞書の手順](context-review.md)で対応範囲を確認する。モデルの利用条件と出力の配布条件も確認する。
 
 ## 翻訳コマンド
 

@@ -75,13 +75,6 @@ func identityPrompt(p prompt.Identity, disabledThinkingPrefix string) identity.P
 	}
 }
 
-func resolvedContextPrompt(info inference.ModelInfo) (prompt.Identity, bool) {
-	if info.RemoteModel != "" || info.Backend == "openai" || info.Template.Family != "chatml" {
-		return prompt.Identity{}, false
-	}
-	return prompt.ResolvedContextIdentity(info.Prompt)
-}
-
 // EffectiveModelProfile also supports checking the entry conditions of an import
 // with no generation requests, without fabricating a request policy.
 func EffectiveModelProfile(info inference.ModelInfo, limits config.Limits, segmented bool) (identity.ProfileInput, error) {

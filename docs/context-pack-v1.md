@@ -69,7 +69,7 @@ CGO_ENABLED=0 GOTOOLCHAIN=local go test ./internal/contextpack ./internal/cli
 
 ## 翻訳時の明示指定
 
-`translate` と `localize` で `--context-pack FILE` を指定すると、その通常ファイルだけを読みます。選択済みのローカルChatMLモデルが必要です。パスの末尾がシンボリックリンク、同じファイルへの上書き、候補の混在、出典欠落、非対応のPLaMo PFML、外部APIとの併用を拒否します。モデルやbackendを切り替えません。文脈なしの実行ではpackを探索しません。
+`translate` と `localize` で `--context-pack FILE` を指定すると、その通常ファイルだけを読みます。通常ビルドは選択済みのローカルChatMLモデルが必要です。[PFMLの参考文脈実験](evidence/pfml-context-145.md)は別ビルドで固定の0.8Bだけを対象とします。パスの末尾がシンボリックリンク、同じファイルへの上書き、候補の混在、出典欠落、非対応のモデル、外部APIとの併用を拒否します。モデルやbackendを切り替えません。文脈なしの実行ではpackを探索しません。
 
 - 下書きは残し、翻訳用に採用するレコードと参照先だけの整合したコピーを作って `context approve` で承認します。全レコードが `confirmed` であることが必要です。確認状態は申告値であり、署名や内容の真偽を保証しません。
 - 実際のImportに対しゲーム、artifact、言語、元ファイルのSHA-256、当該artifactのunit識別子・原文SHA-256と関係を照合します。参照IDだけの空レコードを文脈に数えません。適用できる情報が全体で0件なら停止します。個別に選択が空のunitは既存のプロンプト・TMキーを使います。
@@ -165,7 +165,7 @@ Builder が翻訳 unit の `Origin()` から使うキーは `speaker`、`scene`�
 
 明示的に `--infer` を指定すると、構造抽出に加え、選択済みのローカル ChatML GGUF モデルで人物・場面・世界設定・用語の候補を作成します。先に登録済みモデルを `yakuori models use MODEL_ID` で選択します。`--backend` の既定値は `cpu` です。`cuda`・`webgpu`・`rocm` は対応するビルドと実行環境で明示的に指定します。
 
-PLaMo 3 Translate の PFML 形式は `--infer` と、空でない解決済み Context を使う翻訳には未対応です。該当する PLaMo 実モデル検証は未実施として理由を記録します。上記の構造抽出はモデルなしで実行できます。[実モデル実行方針](plamo3.md#real-model-runs)
+PLaMo 3 Translate の PFML 形式は `--infer` に未対応です。確定済み文脈による翻訳の調査用ビルドでも `--infer` は使えません。上記の構造抽出はモデルなしで実行できます。[実モデル実行方針](plamo3.md#real-model-runs)
 
 ```sh
 mkdir -p context-candidates
