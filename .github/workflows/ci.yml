@@ -11,7 +11,7 @@ permissions:
 # compiler/header guards and all real inference and filesystem probes.
 jobs:
   linux-cgo-free:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Required common model-free gate; real CPU inference runs independently
     # below. GPU acceptance remains explicit local QA.
     timeout-minutes: 30
@@ -29,7 +29,7 @@ jobs:
       - name: Clean Linux amd64 build, test, vet and Linux arm64 cross-build
         run: docker build --progress=plain -f ci/Dockerfile .
   linux-cpu-gguf:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Record runner conditions
@@ -81,7 +81,7 @@ jobs:
             cat "$file"
           done
   non-root-filesystems:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Record runner conditions
@@ -658,7 +658,7 @@ jobs:
           path: ${{ runner.temp }}/publication/offline95
           if-no-files-found: ignore
   independent-roundtrip:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Record runner conditions
@@ -675,7 +675,7 @@ jobs:
     name: CI complete
     if: ${{ always() }}
     needs: [linux-cgo-free, linux-cpu-gguf, non-root-filesystems, independent-roundtrip]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Require every verification lane
