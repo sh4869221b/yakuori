@@ -11,7 +11,7 @@ permissions:
 # compiler/header guards and all real inference and filesystem probes.
 jobs:
   linux-cgo-free:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Required common model-free gate; real CPU inference runs independently
     # below. GPU acceptance remains explicit local QA.
     timeout-minutes: 30
@@ -23,13 +23,13 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check the localization skill with synthetic data
         run: python3 -B -m unittest discover -s skills/yakuori-jp-localization/scripts
       - name: Clean Linux amd64 build, test, vet and Linux arm64 cross-build
         run: docker build --progress=plain -f ci/Dockerfile .
   linux-cpu-gguf:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Record runner conditions
@@ -39,7 +39,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build without native compiler and acquire checksum-pinned test fixture
         run: docker build --progress=plain -f ci/cpu-spike.Dockerfile -t yakuori-cpu-spike .
       - name: Real CPU generation and failure semantics without network
@@ -81,7 +81,7 @@ jobs:
             cat "$file"
           done
   non-root-filesystems:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Record runner conditions
@@ -91,7 +91,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build pinned CGO-free toolchain image
         run: docker build --progress=plain -t yakuori-publication-probe -f ci/publication.Dockerfile .
       - name: Non-root host filesystem and separate-mount probes
@@ -652,13 +652,13 @@ jobs:
             '
       - name: Upload offline pipeline evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: offline-pipeline-evidence
           path: ${{ runner.temp }}/publication/offline95
           if-no-files-found: ignore
   independent-roundtrip:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Record runner conditions
@@ -668,14 +668,14 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Recreate original fixtures and independently read Go roundtrip
         run: docker build --progress=plain -f ci/w3strings-spike.Dockerfile .
   ci-complete:
     name: CI complete
     if: ${{ always() }}
     needs: [linux-cgo-free, linux-cpu-gguf, non-root-filesystems, independent-roundtrip]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Require every verification lane
