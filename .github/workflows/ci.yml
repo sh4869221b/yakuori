@@ -23,7 +23,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check the localization skill with synthetic data
         run: python3 -B -m unittest discover -s skills/yakuori-jp-localization/scripts
       - name: Clean Linux amd64 build, test, vet and Linux arm64 cross-build
@@ -39,7 +39,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build without native compiler and acquire checksum-pinned test fixture
         run: docker build --progress=plain -f ci/cpu-spike.Dockerfile -t yakuori-cpu-spike .
       - name: Real CPU generation and failure semantics without network
@@ -91,7 +91,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build pinned CGO-free toolchain image
         run: docker build --progress=plain -t yakuori-publication-probe -f ci/publication.Dockerfile .
       - name: Non-root host filesystem and separate-mount probes
@@ -668,7 +668,7 @@ jobs:
           printf 'available CPUs: '
           nproc
           free -m
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Recreate original fixtures and independently read Go roundtrip
         run: docker build --progress=plain -f ci/w3strings-spike.Dockerfile .
   ci-complete:
