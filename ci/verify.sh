@@ -2,7 +2,7 @@
 set -eu
 export CGO_ENABLED=0 GOTOOLCHAIN=local
 [ "$(go env GOOS)/$(go env GOARCH)" = linux/amd64 ]
-[ "$(go env GOVERSION)" = go1.27.3 ]
+[ "$(go env GOVERSION)" = go1.27.5 ]
 go version
 # The observer tests need only Python/strace and their own temporary fixtures.
 # Overlap their bounded waits with cold Go compilation, then join before any
