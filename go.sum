@@ -16,8 +16,8 @@ github.com/ncruces/go-strftime v1.3.0 h1:rE3FcPXcSVCUN+hXlzgzjwNcenf8oNrHoZzuGoh
 github.com/ncruces/go-strftime v1.3.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/townsendmerino/aikit/v2 v2.3.0 h1:YeKpLbQ04+npREQ4qlTlRaK/xCtDhBSTN+bqmVzXMsc=
-github.com/townsendmerino/aikit/v2 v2.3.0/go.mod h1:PULJvoYsaHSKVQ6eKXiHpeNzgN5oFwnQkvGlES/Y38s=
+github.com/townsendmerino/aikit/v2 v2.4.0 h1:7zcrW1MoUYzyHO2YRzQdf8XrIxwIy/C78vJbkP1yzS4=
+github.com/townsendmerino/aikit/v2 v2.4.0/go.mod h1:PULJvoYsaHSKVQ6eKXiHpeNzgN5oFwnQkvGlES/Y38s=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
 golang.org/x/mod v0.42.0 h1:ICeL3t2L30ljSPHHxDnR4fqVcBt/zR2zJAb9juavmQg=
